@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Spider">
+<meta name="theme-color" content="#0d5c39">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Spider Solitär</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="s0" viewBox="0 0 100 100"><path d="M50 4C40 22 6 38 6 62c0 15 12 24 24 24 9 0 15-5 18-11-1 10-6 17-16 21h36c-10-4-15-11-16-21 3 6 9 11 18 11 12 0 24-9 24-24C94 38 60 22 50 4z"/></symbol>
+    <symbol id="s1" viewBox="0 0 100 100"><path d="M50 92C46 86 4 60 4 32 4 16 16 6 29 6c10 0 17 6 21 15 4-9 11-15 21-15 13 0 25 10 25 26 0 28-42 54-46 60z"/></symbol>
+    <symbol id="s2" viewBox="0 0 100 100"><path d="M50 2 88 50 50 98 12 50z"/></symbol>
+    <symbol id="s3" viewBox="0 0 100 100"><path d="M29 29a21 21 0 1 0 42 0a21 21 0 1 0-42 0zM6 60a21 21 0 1 0 42 0a21 21 0 1 0-42 0zM52 60a21 21 0 1 0 42 0a21 21 0 1 0-42 0zM38 52a12 12 0 1 0 24 0a12 12 0 1 0-24 0zM45 58q0 24-15 38h40Q55 82 55 58z"/></symbol>
+  </defs>
+</svg>
+
+<header id="bar"><span>⏱ <b id="time">0:00</b></span><span>Züge <b id="moves">0</b></span></header>
+<main id="board"></main>
+<nav id="toolbar">
+  <button id="btnNew"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M12 8.5v7M8.5 12h7"/></svg><span>Neu</span></button>
+  <button id="btnHint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21.5h4M12 2.5a6.5 6.5 0 0 0-4 11.6c.8.7 1 1.4 1 2.4h6c0-1 .2-1.7 1-2.4a6.5 6.5 0 0 0-4-11.6z"/></svg><span>Tipp</span></button>
+  <button id="btnUndo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span>Zurück</span></button>
+  <button id="btnMenu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menü</span></button>
+</nav>
+
+<canvas id="season"></canvas>
+<div id="fritzi" hidden></div>
+<button id="autoBtn" hidden>Fertigstellen ✓</button>
+<div id="greet" hidden></div>
+<div id="modal" hidden></div>
+<canvas id="fx"></canvas>
+<div id="toast"></div>
+
+<script src="spider-core.js"></script>
+<script src="deals.js"></script>
+<script src="fx.js"></script>
+<script src="fritzi.js"></script>
+<script src="garden.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

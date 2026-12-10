@@ -1,0 +1,883 @@
+'use strict';
+/*
+ * Spider-Solitär für Connie
+ * Karten-ID 0..103 (siehe spider-core.js). Farbe pro Spiel in SUIT[id], Wert = id % 13.
+ */
+(() => {
+  const $ = s => document.querySelector(s);
+  const board = $('#board');
+  const modal = $('#modal');
+  const Core = window.SpiderCore;
+  const POOL = window.SPIDER_DEALS || { 1: [], 2: [], 4: [] };
+
+  // ---------- Datum (für Tests per ?date=JJJJ-MM-TT überschreibbar) ----------
+  const dateParam = new URLSearchParams(location.search).get('date');
+  const now = () => {
+    if (!dateParam) return new Date();
+    const d = new Date(dateParam + 'T' + new Date().toTimeString().slice(0, 8));
+    return isNaN(d) ? new Date() : d;
+  };
+
+  // ---------- Speicher ----------
+  const LS = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* voll */ } },
+  };
+  const DEFAULTS = { suits: 1, labels: 'en', bg: 'green', back: 'blue', fritzi: true, seasons: true };
+  let settings = Object.assign({}, DEFAULTS, LS.get('sp.settings', {}));
+  const emptyStats = () => ({ played: 0, won: 0, bestTime: null, bestMoves: null, times: [] });
+  let stats = Object.assign({ 1: emptyStats(), 2: emptyStats(), 4: emptyStats(), totalWins: 0, fritziTaps: 0, day: '', dayWins: 0 }, LS.get('sp.stats', {}));
+  let ach = LS.get('sp.ach', {});
+  const saveStats = () => LS.set('sp.stats', stats);
+
+  const LABELS = {
+    de: ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'B', 'D', 'K'],
+    en: ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'],
+  };
+  const rankOf = id => id % 13;
+  const SUIT = new Array(104).fill(0);
+  const isRed = s => s === 1 || s === 2;
+  const rnd = n => Math.floor(Math.random() * n);
+
+  let S = null, hist = [], busy = false, moved = new Set(), M = null;
+  const pos = new Array(104);
+
+  // ---------- DOM ----------
+  const mkSlot = (cls, html) => { const el = document.createElement('div'); el.className = 'slot ' + (cls || ''); el.innerHTML = html || ''; board.appendChild(el); return el; };
+  const slots = { stock: mkSlot('stock'), done: mkSlot('done', 'K'), tab: [...Array(10)].map(() => mkSlot('tab')) };
+  slots.stock.dataset.slot = 'stock';
+  const stockBadge = document.createElement('div'); stockBadge.className = 'badge'; board.appendChild(stockBadge);
+  const cardEls = [];
+  for (let id = 0; id < 104; id++) {
+    const el = document.createElement('div');
+    el.className = 'card'; el.dataset.id = id;
+    el.innerHTML = '<div class="inner"><div class="face"><span class="rk"></span><svg class="sm"><use href="#s0"/></svg><svg class="bg"><use href="#s0"/></svg></div><div class="back"></div></div>';
+    board.appendChild(el); cardEls.push(el);
+  }
+
+  function applyFaces() {
+    const base = Core.suitTable(S.suits), L = LABELS[settings.labels] || LABELS.en;
+    for (let id = 0; id < 104; id++) {
+      SUIT[id] = S.perm[base[id]];
+      const el = cardEls[id];
+      el.classList.toggle('red', isRed(SUIT[id]));
+      el.querySelector('.rk').textContent = L[rankOf(id)];
+      el.querySelectorAll('use').forEach(u => u.setAttribute('href', '#s' + SUIT[id]));
+    }
+  }
+  function applyLook() {
+    document.body.classList.remove('bg-green', 'bg-sea', 'bg-sand');
+    document.body.classList.add('bg-' + settings.bg);
+    board.classList.remove('cb-blue', 'cb-light', 'cb-waves', 'cb-rhodo');
+    board.classList.add('cb-' + settings.back);
+    const theme = { green: '#0d5c39', sea: '#145a73', sand: '#d8c08f' }[settings.bg];
+    document.querySelector('meta[name=theme-color]').setAttribute('content', theme);
+  }
+
+  // ---------- Spielstart ----------
+  function pickSeed(suits) {
+    const pool = POOL[suits] || [];
+    if (!pool.length) return (crypto.getRandomValues(new Uint32Array(1))[0]);
+    const key = 'sp.played' + suits;
+    const played = new Set(LS.get(key, []));
+    let cand = pool.filter(s => !played.has(s));
+    if (!cand.length) { cand = pool; LS.set(key, []); }
+    return cand[rnd(cand.length)];
+  }
+  function markSeedPlayed(suits, seed) {
+    const key = 'sp.played' + suits;
+    const arr = LS.get(key, []);
+    if (!arr.includes(seed)) { arr.push(seed); LS.set(key, arr); }
+  }
+  function randomPerm(suits) {
+    if (suits === 1) return [0, 1, 2, 3];
+    if (suits === 2) {
+      const o = [[0, 1], [0, 2], [3, 1], [3, 2]][rnd(4)]; // immer eine schwarze und eine rote Farbe
+      return rnd(2) ? [o[0], o[1], 2, 3] : [o[1], o[0], 2, 3];
+    }
+    const a = [0, 1, 2, 3];
+    for (let i = 3; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+
+  function newGame(o = {}) {
+    const suits = o.suits || settings.suits;
+    const seed = o.seed != null ? o.seed : pickSeed(suits);
+    const perm = o.perm || randomPerm(suits);
+    const { cols, stock } = Core.deal(seed);
+    S = {
+      seed, suits, perm, cols, stock, up: Array(104).fill(0), done: [],
+      moves: 0, elapsed: 0, won: false, counted: false, usedUndo: false, usedHint: false,
+    };
+    cols.forEach(c => { S.up[c[c.length - 1]] = 1; });
+    markSeedPlayed(suits, seed);
+    hist = []; busy = false; moved.clear(); hintState.key = '';
+    FX.stop();
+    closeModal();
+    applyFaces();
+    save();
+    layout(true);
+    dealAnimation();
+    updateHud();
+  }
+
+  function validState(s) {
+    try {
+      if (!s || !Array.isArray(s.cols) || s.cols.length !== 10 || !Array.isArray(s.done)) return false;
+      const all = [...s.stock, ...s.cols.flat(), ...s.done.flat()];
+      return all.length === 104 && new Set(all).size === 104 && s.up.length === 104 && [1, 2, 4].includes(s.suits);
+    } catch (e) { return false; }
+  }
+
+  // ---------- Regeln ----------
+  function runStart(c) {
+    const p = S.cols[c];
+    if (!p.length) return -1;
+    let k = p.length - 1;
+    while (k > 0 && S.up[p[k - 1]] && SUIT[p[k - 1]] === SUIT[p[k]] && rankOf(p[k - 1]) === rankOf(p[k]) + 1) k--;
+    return k;
+  }
+  const canPick = (c, idx) => S.up[S.cols[c][idx]] && idx >= runStart(c);
+  function canDrop(head, t) {
+    const q = S.cols[t];
+    if (!q.length) return true;
+    const top = q[q.length - 1];
+    return !!S.up[top] && rankOf(top) === rankOf(head) + 1;
+  }
+  function flipTop(c) { const p = S.cols[c]; if (p.length && !S.up[p[p.length - 1]]) S.up[p[p.length - 1]] = 1; }
+
+  function snapshot() { return JSON.stringify({ cols: S.cols, stock: S.stock, up: S.up, done: S.done, moves: S.moves }); }
+  function pushHist() { hist.push(snapshot()); if (hist.length > 500) hist.shift(); }
+  function markPlayed() {
+    if (!S.counted) { S.counted = true; stats[S.suits].played++; saveStats(); }
+  }
+
+  function move(c, idx, t) {
+    pushHist();
+    const cards = S.cols[c].splice(idx);
+    S.cols[t].push(...cards);
+    flipTop(c);
+    S.moves++; markPlayed();
+    moved = new Set(cards);
+    afterMove(260);
+  }
+
+  function dealRow() {
+    if (busy || S.won) return;
+    if (!S.stock.length) { toast('Der Stapel ist leer'); return; }
+    const empty = S.cols.findIndex(p => !p.length);
+    if (empty >= 0) {
+      toast('Erst alle leeren Spalten füllen, dann austeilen');
+      flashEl(slots.tab[empty]);
+      return;
+    }
+    pushHist();
+    const row = S.stock.splice(0, 10);
+    row.forEach((id, i) => { S.cols[i].push(id); S.up[id] = 1; cardEls[id].style.transitionDelay = (i * 45) + 'ms'; });
+    S.moves++; markPlayed();
+    moved = new Set(row);
+    afterMove(10 * 45 + 260);
+    setTimeout(() => row.forEach(id => { cardEls[id].style.transitionDelay = ''; }), 10 * 45 + 300);
+  }
+
+  function undo() {
+    if (busy || S.won) return;
+    if (!hist.length) { toast('Nichts zum Rückgängigmachen'); return; }
+    Object.assign(S, JSON.parse(hist.pop()));
+    S.usedUndo = true;
+    moved.clear();
+    layout(); updateHud(); save(); refreshAuto();
+  }
+
+  function afterMove(wait) {
+    layout(); updateHud(); save();
+    hintState.key = '';
+    clearTimeout(afterMove.t);
+    afterMove.t = setTimeout(() => { moved.clear(); applyZ(); }, wait);
+    const comp = findCompleted();
+    if (comp.length) { busy = true; setTimeout(() => complete(comp), wait); }
+    else refreshAuto();
+  }
+
+  function findCompleted() {
+    const res = [];
+    for (let c = 0; c < 10; c++) {
+      const p = S.cols[c], n = p.length;
+      if (n < 13 || rankOf(p[n - 1]) !== 0) continue;
+      let ok = true;
+      for (let k = 1; k < 13 && ok; k++) {
+        const a = p[n - 1 - k], b = p[n - k];
+        ok = S.up[a] && SUIT[a] === SUIT[b] && rankOf(a) === rankOf(b) + 1;
+      }
+      if (ok) res.push(c);
+    }
+    return res;
+  }
+
+  function complete(cols) {
+    const runs = [];
+    cols.forEach(c => { const run = S.cols[c].splice(-13); S.done.push(run); runs.push(run); flipTop(c); });
+    runs.forEach(run => run.forEach((id, k) => { cardEls[id].style.transitionDelay = ((12 - k) * 32) + 'ms'; }));
+    moved = new Set(runs.flat());
+    layout(); save(); updateHud();
+    const t = 12 * 32 + 320;
+    setTimeout(() => {
+      runs.flat().forEach(id => { cardEls[id].style.transitionDelay = ''; });
+      moved.clear(); applyZ();
+      busy = false;
+      if (S.done.length === 8) win();
+      else refreshAuto();
+    }, t);
+  }
+
+  // ---------- Tipps ----------
+  const hintState = { key: '', idx: 0, list: [] };
+  function listMoves() {
+    const out = [];
+    const empty = S.cols.findIndex(p => !p.length);
+    for (let c = 0; c < 10; c++) {
+      const p = S.cols[c];
+      if (!p.length) continue;
+      const k = runStart(c), head = p[k];
+      const under = k > 0 ? p[k - 1] : -1;
+      const reveals = under >= 0 && !S.up[under];
+      const linked = under >= 0 && S.up[under] && rankOf(under) === rankOf(head) + 1;
+      for (let t = 0; t < 10; t++) {
+        if (t === c || !S.cols[t].length || !canDrop(head, t)) continue;
+        const top = S.cols[t][S.cols[t].length - 1];
+        const same = SUIT[top] === SUIT[head];
+        if (linked && !(same && SUIT[under] !== SUIT[head])) continue; // bringt nichts
+        let score = same ? 50 : 20;
+        if (reveals) score += 30;
+        if (k === 0) score += 25;
+        out.push({ c, k, t, score });
+      }
+      if (empty >= 0 && k > 0 && !linked) out.push({ c, k, t: empty, score: reveals ? 15 : 5 });
+    }
+    return out.sort((a, b) => b.score - a.score);
+  }
+
+  // zeigt einen Tipp; Rückgabe für Fritzis Sprechblase
+  function hint() {
+    if (busy || S.won) return 'hint';
+    S.usedHint = true; save();
+    const key = S.moves + ':' + hist.length;
+    if (hintState.key !== key) { hintState.key = key; hintState.idx = 0; hintState.list = listMoves(); }
+    const list = hintState.list;
+    const canDeal = S.stock.length > 0;
+    const total = list.length + (canDeal ? 1 : 0);
+    if (!total) { toast('Keine sinnvollen Züge mehr. Mit „Zurück“ kannst du Züge rückgängig machen.'); return 'stuck'; }
+    const i = hintState.idx++ % total;
+    if (i < list.length) {
+      const m = list[i];
+      flash(S.cols[m.c].slice(m.k), 'hint');
+      const q = S.cols[m.t];
+      if (q.length) flash([q[q.length - 1]], 'hint'); else flashEl(slots.tab[m.t]);
+      return 'hint';
+    }
+    const empty = S.cols.findIndex(p => !p.length);
+    if (empty >= 0) { toast('Fülle erst die leere Spalte, dann kannst du austeilen'); flashEl(slots.tab[empty]); return 'stock'; }
+    flash([S.stock[S.stock.length - 1]], 'hint');
+    toast('Tipp: Neue Karten vom Stapel austeilen');
+    return 'stock';
+  }
+
+  // ---------- Fertigstellen ----------
+  function planFinish() {
+    if (S.stock.length || S.won) return null;
+    if (S.cols.some(p => p.some(id => !S.up[id]))) return null;
+    const sim = S.cols.map(p => p.slice());
+    let done = S.done.length;
+    const plan = [];
+    const rs = c => { const p = sim[c]; if (!p.length) return -1; let k = p.length - 1; while (k > 0 && SUIT[p[k - 1]] === SUIT[p[k]] && rankOf(p[k - 1]) === rankOf(p[k]) + 1) k--; return k; };
+    for (let iter = 0; iter < 300; iter++) {
+      for (let c = 0; c < 10; c++) {
+        const p = sim[c];
+        if (p.length >= 13 && rs(c) <= p.length - 13 && rankOf(p[p.length - 1]) === 0 && rankOf(p[p.length - 13]) === 12) { p.length -= 13; done++; }
+      }
+      if (done === 8) return plan;
+      let mv = null;
+      for (let c = 0; c < 10 && !mv; c++) {
+        const k = rs(c); if (k < 0) continue;
+        const head = sim[c][k];
+        for (let t = 0; t < 10; t++) {
+          if (t === c || !sim[t].length) continue;
+          const top = sim[t][sim[t].length - 1];
+          if (SUIT[top] === SUIT[head] && rankOf(top) === rankOf(head) + 1) { mv = { c, k, t }; break; }
+        }
+      }
+      if (!mv) {
+        const e = sim.findIndex(p => !p.length);
+        if (e < 0) return null;
+        for (let c = 0; c < 10 && !mv; c++) { const k = rs(c); if (k > 0) mv = { c, k, t: e }; }
+        if (!mv) return null;
+      }
+      sim[mv.t].push(...sim[mv.c].splice(mv.k));
+      plan.push(mv);
+    }
+    return null;
+  }
+  let autoRun = false;
+  function refreshAuto() { $('#autoBtn').hidden = autoRun || busy || !planFinish(); }
+  function autoFinish() {
+    const plan = planFinish();
+    if (!plan || busy) return;
+    $('#autoBtn').hidden = true;
+    autoRun = true;
+    let i = 0;
+    const step = () => {
+      if (S.won) { autoRun = false; return; }
+      if (busy) { setTimeout(step, 120); return; }
+      if (i >= plan.length) { autoRun = false; refreshAuto(); return; }
+      const m = plan[i++];
+      move(m.c, m.k, m.t);
+      setTimeout(step, 300);
+    };
+    step();
+  }
+
+  // ---------- Gewinnen ----------
+  const FAST = { 1: 7 * 60, 2: 15 * 60, 4: 30 * 60 }; // Startschwellen in Sekunden
+  function isFast(t, prev, suits) {
+    if (prev.length >= 4) {
+      const s = prev.slice().sort((a, b) => a - b);
+      return t <= s[Math.floor((s.length - 1) * 0.25)]; // schneller als in 3 von 4 bisherigen Siegen
+    }
+    return t <= FAST[suits];
+  }
+
+  function win() {
+    if (S.won) return;
+    S.won = true;
+    $('#autoBtn').hidden = true;
+    Fritzi.hideNow();
+    const st = stats[S.suits], t = S.elapsed;
+    const prevTimes = st.times.slice();
+    const hadBest = st.bestTime != null;
+    const newBest = !hadBest || t < st.bestTime;
+    st.won++; st.times.push(t); if (st.times.length > 60) st.times.shift();
+    if (newBest) st.bestTime = t;
+    if (st.bestMoves == null || S.moves < st.bestMoves) st.bestMoves = S.moves;
+    const today = now().toISOString().slice(0, 10);
+    if (stats.day !== today) { stats.day = today; stats.dayWins = 0; }
+    stats.dayWins++;
+    stats.totalWins++;
+    saveStats();
+    const fast = isFast(t, prevTimes, S.suits);
+    const fresh = checkAchievements({ win: true, fast });
+    save();
+    const piles = S.done.map(run => { const p = pos[run[0]]; const r = board.getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y, ids: run }; });
+    const L = LABELS[settings.labels] || LABELS.en;
+    const show = () => {
+      showWin({ fast, record: newBest && hadBest, fresh });
+      if (fast || (newBest && hadBest)) setTimeout(() => FX.fireworks(6000), 250);
+    };
+    FX.cascade({ piles, w: M.cw, h: M.ch, info: id => ({ label: L[rankOf(id)], suit: SUIT[id], red: isRed(SUIT[id]) }) }, show);
+  }
+
+  function showWin({ fast, record, fresh }) {
+    const gi = Garden.info(stats.totalWins);
+    let extra = '';
+    if (record) extra += '<p class="special">🎆 Neue Bestzeit!</p>';
+    else if (fast) extra += '<p class="special">🎆 Blitzschnell gelöst!</p>';
+    if (fresh.length) extra += '<div class="chips">' + fresh.map(a => `<span>${a.icon} ${a.name}</span>`).join('') + '</div>';
+    openModal(`<h2>🎉 Gewonnen, Connie!</h2>
+      <p>Zeit: <b>${fmtTime(S.elapsed)}</b> &nbsp;·&nbsp; Züge: <b>${S.moves}</b></p>${extra}
+      <p class="small">🌸 Dein Garten ist gewachsen. ${gi.next}.</p>
+      <div class="btn2"><button class="btn" id="wGarden">Garten ansehen</button><button class="btn primary" id="wNew">Neues Spiel</button></div>`);
+    $('#wNew').onclick = () => newGame();
+    $('#wGarden').onclick = () => openGarden(true);
+  }
+
+  // ---------- Erfolge ----------
+  const ACH = [
+    { id: 'first', icon: '🏆', name: 'Erster Sieg', desc: 'Das erste Spiel gewonnen' },
+    { id: 'w10', icon: '🥉', name: 'Zehn Siege', desc: '10 Spiele gewonnen' },
+    { id: 'w50', icon: '🥈', name: 'Fünfzig Siege', desc: '50 Spiele gewonnen' },
+    { id: 'w100', icon: '🥇', name: 'Hundert Siege', desc: '100 Spiele gewonnen' },
+    { id: 'fast', icon: '🎆', name: 'Blitzschnell', desc: 'Ein Spiel besonders schnell gelöst' },
+    { id: 'nohint', icon: '🧠', name: 'Ganz allein', desc: 'Gewonnen ohne Tipp' },
+    { id: 'noundo', icon: '🎯', name: 'Kein Blick zurück', desc: 'Gewonnen ohne „Zurück“' },
+    { id: 'two', icon: '♥️', name: 'Zwei Farben', desc: 'Ein Spiel mit 2 Farben gewonnen' },
+    { id: 'four', icon: '🃏', name: 'Alle vier Farben', desc: 'Ein Spiel mit 4 Farben gewonnen' },
+    { id: 'early', icon: '🌅', name: 'Frühaufsteherin', desc: 'Vor 8 Uhr morgens gewonnen' },
+    { id: 'night', icon: '🌙', name: 'Nachteule', desc: 'Nach 23 Uhr gewonnen' },
+    { id: 'five', icon: '☕', name: 'Fünf am Tag', desc: '5 Spiele an einem Tag gewonnen' },
+    { id: 'bday', icon: '🎂', name: 'Geburtstagskind', desc: 'Am Geburtstag gewonnen' },
+    { id: 'xmas', icon: '🎄', name: 'Weihnachtsspiel', desc: 'An Weihnachten gewonnen' },
+    { id: 'fritzi', icon: '🐢', name: 'Fritzis Freundin', desc: 'Fritzi 10 Mal angetippt' },
+    { id: 'bloom', icon: '🌸', name: 'Erste Blüte', desc: 'Der erste Rhododendron blüht' },
+    { id: 'garden', icon: '🏡', name: 'Garten in voller Blüte', desc: 'Alle Rhododendren blühen' },
+    { id: 'korb', icon: '🏖️', name: 'Ab in den Strandkorb', desc: '30 Siege: Strandkorb im Garten' },
+  ];
+  function unlock(id, list) {
+    if (ach[id]) return;
+    ach[id] = Date.now(); LS.set('sp.ach', ach);
+    const a = ACH.find(x => x.id === id);
+    if (list) list.push(a); else toast(`${a.icon} Neuer Erfolg: ${a.name}`);
+  }
+  function checkAchievements(ctx) {
+    const list = [];
+    if (ctx.win) {
+      const d = now(), h = d.getHours(), m = d.getMonth() + 1, day = d.getDate(), w = stats.totalWins;
+      unlock('first', list);
+      if (w >= 10) unlock('w10', list);
+      if (w >= 50) unlock('w50', list);
+      if (w >= 100) unlock('w100', list);
+      if (ctx.fast) unlock('fast', list);
+      if (!S.usedHint) unlock('nohint', list);
+      if (!S.usedUndo) unlock('noundo', list);
+      if (S.suits === 2) unlock('two', list);
+      if (S.suits === 4) unlock('four', list);
+      if (h >= 4 && h < 8) unlock('early', list);
+      if (h >= 23 || h < 4) unlock('night', list);
+      if (stats.dayWins >= 5) unlock('five', list);
+      if (m === 3 && day === 18) unlock('bday', list);
+      if (m === 12 && day >= 24 && day <= 26) unlock('xmas', list);
+      if (w >= Garden.PER) unlock('bloom', list);
+      if (w >= Garden.PER * Garden.BUSHES) unlock('garden', list);
+      if (w >= 30) unlock('korb', list);
+    }
+    return list;
+  }
+
+  // ---------- Darstellung ----------
+  function layout(instant) {
+    if (!S) return;
+    const land = innerWidth > innerHeight;
+    document.body.classList.toggle('land', land);
+    const bw = board.clientWidth, bh = board.clientHeight;
+    let cw, ch, gap, colX, tabY, stockX, stockY, doneX, doneY, doneDX, doneDY, availH;
+    if (land) {
+      gap = Math.max(4, Math.round(bw * 0.008));
+      cw = Math.floor((bw - gap * 13) / 11);
+      ch = Math.round(cw * 1.4);
+      if (ch > bh * 0.34) { ch = Math.floor(bh * 0.34); cw = Math.floor(ch / 1.4); }
+      const railX = bw - cw - gap;
+      const step = (railX - gap * 2 - gap - cw) / 9;
+      colX = i => Math.round(gap + i * step);
+      tabY = gap; availH = bh - gap;
+      stockX = railX; stockY = gap;
+      doneX = railX; doneY = gap + ch + gap * 4; doneDX = 0;
+      doneDY = Math.min(ch * 0.24, Math.max(4, (bh - gap - ch - doneY) / 7));
+    } else {
+      gap = Math.max(3, Math.round(bw * 0.01));
+      cw = Math.floor((bw - gap * 11) / 10);
+      ch = Math.round(cw * 1.4);
+      colX = i => Math.round(gap + i * (cw + gap));
+      stockX = colX(9); stockY = gap;
+      doneX = colX(0); doneY = gap; doneDX = cw * 0.34; doneDY = 0;
+      tabY = gap + ch + gap * 2; availH = bh - gap;
+    }
+    M = { cw, ch, colX, tabY, colBottom: [], land };
+    board.style.setProperty('--cw', cw + 'px');
+    board.style.setProperty('--ch', ch + 'px');
+
+    const place = (el, x, y) => { el.style.transform = `translate(${x}px,${y}px)`; };
+    place(slots.stock, stockX, stockY);
+    place(slots.done, doneX, doneY);
+    slots.tab.forEach((el, i) => place(el, colX(i), tabY));
+    if (instant) cardEls.forEach(el => el.classList.add('nt'));
+
+    // Stapel: je 10 Karten ein Häufchen
+    const groups = Math.ceil(S.stock.length / 10);
+    S.stock.forEach((id, k) => {
+      const g = groups - 1 - Math.floor(k / 10); // vorderste Karten oben
+      const gx = land ? stockX : stockX - g * cw * 0.16;
+      const gy = land ? stockY + g * Math.min(6, ch * 0.06) : stockY;
+      setPos(id, Math.round(gx), Math.round(gy), 10 + g * 12 + (k % 10));
+    });
+    stockBadge.style.display = groups ? '' : 'none';
+    stockBadge.textContent = groups + '×';
+    stockBadge.style.transform = `translate(${stockX + cw - 26}px, ${stockY + ch - 18 + (land ? (groups - 1) * Math.min(6, ch * 0.06) : 0)}px)`;
+
+    S.done.forEach((run, i) => run.forEach((id, k) => setPos(id, Math.round(doneX + i * doneDX), Math.round(doneY + i * doneDY), 200 + i * 14 + (12 - k))));
+
+    S.cols.forEach((p, c) => {
+      let down = ch * 0.11, upOff = ch * 0.29;
+      let nDown = 0, nUp = 0;
+      for (let k = 0; k < p.length - 1; k++) S.up[p[k]] ? nUp++ : nDown++;
+      const avail = availH - tabY;
+      const need = () => ch + nDown * down + nUp * upOff;
+      if (need() > avail && nDown) down = Math.max(ch * 0.05, (avail - ch - nUp * upOff) / nDown);
+      if (need() > avail && nUp) upOff = Math.max(ch * 0.16, (avail - ch - nDown * down) / nUp);
+      let y = tabY;
+      // enge Spalte: Wert kleiner schreiben, damit er ganz sichtbar bleibt
+      const rk = upOff < cw * 0.42 ? Math.max(11, Math.floor(upOff * 0.92)) + 'px' : '';
+      p.forEach((id, k) => {
+        setPos(id, colX(c), Math.round(y), 400 + k);
+        cardEls[id].style.setProperty('--rk', k < p.length - 1 ? rk : '');
+        if (k < p.length - 1) y += S.up[id] ? upOff : down;
+      });
+      M.colBottom[c] = (p.length ? y : tabY) + ch;
+    });
+    if (instant) requestAnimationFrame(() => requestAnimationFrame(() => cardEls.forEach(el => el.classList.remove('nt'))));
+  }
+  function setPos(id, x, y, z) {
+    pos[id] = { x, y, z };
+    const el = cardEls[id];
+    el.style.transform = `translate3d(${x}px,${y}px,0)`;
+    el.style.zIndex = moved.has(id) ? z + 1000 : z;
+    el.style.removeProperty('--rk');
+    el.classList.toggle('up', !!S.up[id]);
+  }
+  function applyZ() { cardEls.forEach((el, id) => { if (pos[id]) el.style.zIndex = pos[id].z; }); }
+
+  function dealAnimation() {
+    const sp = pos[S.stock[S.stock.length - 1]] || { x: 0, y: 0 };
+    const tab = S.cols.flat();
+    tab.forEach(id => { const el = cardEls[id]; el.classList.add('nt'); el.style.transform = `translate3d(${sp.x}px,${sp.y}px,0)`; });
+    void board.offsetHeight;
+    let k = 0;
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 10; c++) { const id = S.cols[c][r]; if (id != null) cardEls[id].style.transitionDelay = (k++ * 18) + 'ms'; }
+    tab.forEach(id => cardEls[id].classList.remove('nt'));
+    layout();
+    setTimeout(() => tab.forEach(id => { cardEls[id].style.transitionDelay = ''; }), 54 * 18 + 400);
+  }
+
+  const fmtTime = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  function updateHud() {
+    $('#time').textContent = fmtTime(S.elapsed);
+    $('#moves').textContent = S.moves;
+    $('#btnUndo').disabled = !hist.length || busy;
+  }
+  function flash(ids, cls) {
+    ids.forEach(id => {
+      const inn = cardEls[id].firstElementChild;
+      inn.classList.remove(cls); void inn.offsetWidth; inn.classList.add(cls);
+      setTimeout(() => inn.classList.remove(cls), 1800);
+    });
+  }
+  function flashEl(el) {
+    el.style.transition = 'box-shadow .3s';
+    el.style.boxShadow = '0 0 0 3px #ffd84a, 0 0 16px 4px rgba(255,216,74,.8)';
+    setTimeout(() => { el.style.boxShadow = ''; }, 1500);
+  }
+  let toastT;
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2800);
+  }
+
+  // ---------- Tippen und Ziehen ----------
+  let drag = null;
+  board.addEventListener('pointerdown', e => {
+    Fritzi.activity();
+    if (busy || !modal.hidden || drag || S.won) return;
+    const cardEl = e.target.closest('.card');
+    const slotEl = e.target.closest('.slot');
+    let info = null;
+    if (cardEl) {
+      const id = +cardEl.dataset.id;
+      if (S.stock.includes(id)) info = { stock: true };
+      else {
+        const c = S.cols.findIndex(p => p.includes(id));
+        if (c < 0) return; // fertige Reihe
+        const idx = S.cols[c].indexOf(id);
+        info = { c, idx, ids: canPick(c, idx) ? S.cols[c].slice(idx) : [] };
+      }
+    } else if (slotEl && slotEl.dataset.slot === 'stock') info = { stock: true };
+    else return;
+    drag = Object.assign(info, { x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, moved: false, pid: e.pointerId, ids: info.ids || [] });
+    e.preventDefault();
+  });
+  window.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.pid) return;
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.moved) {
+      if (!drag.ids.length || Math.hypot(dx, dy) < 8) return;
+      drag.moved = true;
+      drag.ids.forEach((id, k) => { const el = cardEls[id]; el.classList.add('nt', 'dragging'); el.style.zIndex = 3000 + k; });
+    }
+    drag.dx = dx; drag.dy = dy;
+    drag.ids.forEach(id => { const p = pos[id]; cardEls[id].style.transform = `translate3d(${p.x + dx}px,${p.y + dy}px,0)`; });
+  });
+  const endDrag = (e, cancelled) => {
+    if (!drag || e.pointerId !== drag.pid) return;
+    const d = drag; drag = null;
+    if (!d.moved) { if (!cancelled) onTap(d); }
+    else {
+      d.ids.forEach(id => cardEls[id].classList.remove('nt', 'dragging'));
+      const t = cancelled ? -1 : findDrop(d);
+      if (t >= 0) move(d.c, d.idx, t);
+      else { moved = new Set(d.ids); layout(); setTimeout(() => { moved.clear(); applyZ(); }, 260); }
+    }
+    if (pendingReload) doReload();
+  };
+  window.addEventListener('pointerup', e => endDrag(e, false));
+  window.addEventListener('pointercancel', e => endDrag(e, true));
+
+  function findDrop(d) {
+    const lead = d.ids[0];
+    const r = { x: pos[lead].x + d.dx, y: pos[lead].y + d.dy, w: M.cw, h: M.ch };
+    let best = -1, bestA = 0;
+    for (let t = 0; t < 10; t++) {
+      if (t === d.c || !canDrop(lead, t)) continue;
+      const c = { x: M.colX(t), y: M.tabY, w: M.cw, h: M.colBottom[t] - M.tabY + M.ch * 0.4 };
+      const ox = Math.min(r.x + r.w, c.x + c.w) - Math.max(r.x, c.x);
+      const oy = Math.min(r.y + r.h, c.y + c.h) - Math.max(r.y, c.y);
+      const a = ox > 0 && oy > 0 ? ox * oy : 0;
+      if (a > bestA) { bestA = a; best = t; }
+    }
+    return best;
+  }
+  function bestTarget(c, idx) {
+    const head = S.cols[c][idx];
+    let best = -1, bestScore = 0;
+    for (let t = 0; t < 10; t++) {
+      if (t === c || !S.cols[t].length || !canDrop(head, t)) continue;
+      const q = S.cols[t], top = q[q.length - 1];
+      const sc = SUIT[top] === SUIT[head] ? 3 : 2;
+      if (sc > bestScore) { bestScore = sc; best = t; }
+    }
+    if (best < 0 && idx > 0) best = S.cols.findIndex(p => !p.length);
+    return best;
+  }
+  function onTap(d) {
+    if (d.stock) { dealRow(); return; }
+    if (!d.ids.length) { flash([S.cols[d.c][d.idx]], 'shake'); return; }
+    const t = bestTarget(d.c, d.idx);
+    if (t >= 0) move(d.c, d.idx, t);
+    else flash(d.ids, 'shake');
+  }
+
+  // ---------- Dialoge ----------
+  function openModal(html, wide) { modal.innerHTML = `<div class="sheet${wide ? ' wide' : ''}">${html}</div>`; modal.hidden = false; }
+  function closeModal() { modal.hidden = true; modal.innerHTML = ''; }
+  modal.addEventListener('click', e => { if (e.target === modal && !S.won) closeModal(); });
+  function confirmBox(title, text, okLabel, onOk) {
+    openModal(`<h2>${title}</h2><p>${text}</p><div class="btn2"><button class="btn" id="cNo">Abbrechen</button><button class="btn primary" id="cOk">${okLabel}</button></div>`);
+    $('#cOk').onclick = () => { closeModal(); onOk(); };
+    $('#cNo').onclick = closeModal;
+  }
+
+  function seg(key, options) {
+    return `<div class="seg" data-k="${key}">${options.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</div>`;
+  }
+  function openMenu() {
+    const st = stats[settings.suits];
+    const quote = st.played ? Math.round(st.won / st.played * 100) + ' %' : '–';
+    const backs = ['blue', 'light', 'waves', 'rhodo'].map(b => `<button data-back="${b}" class="cb-${b}"><div class="back"></div></button>`).join('');
+    openModal(`<h2>Menü</h2>
+      <div class="btn2" style="margin-top:0"><button class="btn" id="mGarden">🌸 Garten</button><button class="btn" id="mAch">🏆 Erfolge</button></div>
+      <h3>Spiel</h3>
+      <div class="row"><span>Schwierigkeit</span>${seg('suits', [[1, '1 Farbe'], [2, '2 Farben'], [4, '4 Farben']])}</div>
+      <p class="note" id="suitNote"></p>
+      <div class="row"><span>Bildkarten</span>${seg('labels', [['en', 'J Q K'], ['de', 'B D K']])}</div>
+      <button class="btn" id="mRestart">Dieses Spiel neu beginnen</button>
+      <h3>Aussehen</h3>
+      <div class="row"><span>Hintergrund</span>${seg('bg', [['green', 'Grün'], ['sea', 'Nordsee'], ['sand', 'Sand']])}</div>
+      <div class="row"><span>Kartenrücken</span><div class="backs">${backs}</div></div>
+      <div class="row"><span>Fritzi</span>${seg('fritzi', [['true', 'An'], ['false', 'Aus']])}</div>
+      <div class="row"><span>Jahreszeiten</span>${seg('seasons', [['true', 'An'], ['false', 'Aus']])}</div>
+      <h3>Statistik (${settings.suits} ${settings.suits === 1 ? 'Farbe' : 'Farben'})</h3>
+      <div class="grid">
+        <span>Gespielt</span><span>${st.played}</span>
+        <span>Gewonnen</span><span>${st.won} (${quote})</span>
+        <span>Beste Zeit</span><span>${st.bestTime == null ? '–' : fmtTime(st.bestTime)}</span>
+        <span>Wenigste Züge</span><span>${st.bestMoves == null ? '–' : st.bestMoves}</span>
+      </div>
+      <button class="btn primary" id="mClose">Schließen</button>
+      <div class="ver">Version <span id="ver">…</span> · <a href="#" id="mUpd" style="color:#157a4b">Nach Update suchen</a></div>`);
+    const refresh = () => {
+      modal.querySelectorAll('.seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(settings[sg.dataset.k]) === b.dataset.v)));
+      modal.querySelectorAll('[data-back]').forEach(b => b.classList.toggle('on', b.dataset.back === settings.back));
+      $('#suitNote').textContent = settings.suits !== S.suits ? 'gilt ab dem nächsten Spiel' : '';
+    };
+    modal.querySelectorAll('.seg button').forEach(b => {
+      b.onclick = () => {
+        const k = b.parentElement.dataset.k, v = b.dataset.v;
+        settings[k] = k === 'suits' ? +v : (v === 'true' ? true : v === 'false' ? false : v);
+        LS.set('sp.settings', settings);
+        if (k === 'labels') applyFaces();
+        if (k === 'bg') applyLook();
+        if (k === 'seasons') startSeason();
+        if (k === 'suits' && !S.counted && settings.suits !== S.suits) { newGame(); openMenu(); return; }
+        refresh();
+      };
+    });
+    modal.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => { settings.back = b.dataset.back; LS.set('sp.settings', settings); applyLook(); refresh(); }; });
+    refresh();
+    $('#mGarden').onclick = () => openGarden(false);
+    $('#mAch').onclick = openAchievements;
+    $('#mRestart').onclick = () => confirmBox('Neu beginnen?', 'Das gleiche Spiel wird von vorne gestartet.', 'Neu beginnen', () => newGame({ seed: S.seed, suits: S.suits, perm: S.perm }));
+    $('#mClose').onclick = closeModal;
+    $('#mUpd').onclick = e => { e.preventDefault(); checkForUpdate(); };
+    getVersion().then(v => { const el = $('#ver'); if (el) el.textContent = v || 'Vorschau'; });
+  }
+
+  function openGarden(fromWin) {
+    const gi = Garden.info(stats.totalWins);
+    openModal(`<h2>Connies Garten</h2>${Garden.svg(stats.totalWins)}
+      <p style="margin-top:10px">${stats.totalWins} ${stats.totalWins === 1 ? 'Sieg' : 'Siege'} · ${gi.blooming} von ${gi.total} Rhododendren blühen<br><span style="color:#666;font-size:15px">${gi.next}</span></p>
+      ${fromWin ? '<button class="btn primary" id="gNew">Neues Spiel</button>' : '<button class="btn primary" id="gBack">Zurück</button>'}`, true);
+    if (fromWin) $('#gNew').onclick = () => newGame(); else $('#gBack').onclick = openMenu;
+  }
+  function openAchievements() {
+    const n = ACH.filter(a => ach[a.id]).length;
+    openModal(`<h2>Erfolge</h2><p>${n} von ${ACH.length} erreicht</p>
+      <div class="ach">${ACH.map(a => `<div class="${ach[a.id] ? '' : 'locked'}"><i>${a.icon}</i><span><b>${a.name}</b>${a.desc}</span></div>`).join('')}</div>
+      <button class="btn primary" id="aBack">Zurück</button>`, true);
+    $('#aBack').onclick = openMenu;
+  }
+
+  // ---------- Begrüßung, Jahreszeiten, Fritzi ----------
+  function seasonNow() {
+    const d = now(), m = d.getMonth() + 1, day = d.getDate();
+    if (m === 3 && day === 18) return 'birthday';
+    if (m === 12 || m <= 2) return 'winter';
+    if (m <= 5) return 'spring';
+    if (m <= 8) return 'summer';
+    return 'autumn';
+  }
+  function accessory() {
+    const s = seasonNow(), m = now().getMonth() + 1;
+    if (s === 'birthday') return 'party';
+    if (m === 12) return 'santa';
+    return { winter: 'beanie', spring: 'flower', summer: 'sun', autumn: 'leaf' }[s];
+  }
+  function startSeason() {
+    const s = seasonNow();
+    if (!settings.seasons) { FX.Season.stop(); return; }
+    FX.Season.start(s === 'winter' ? 'snow' : s);
+  }
+  function greetingText() {
+    const d = now(), h = d.getHours(), m = d.getMonth() + 1, day = d.getDate();
+    const p = a => a[rnd(a.length)];
+    if (m === 3 && day === 18) return ['Alles Gute zum Geburtstag, Connie! 🎂', 'Fritzi hat sich extra schick gemacht.'];
+    if (m === 12 && day >= 24 && day <= 26) return ['Frohe Weihnachten, Connie! 🎄', 'Fritzi wünscht dir schöne Feiertage.'];
+    if (m === 12 && day === 31) return ['Guten Rutsch, Connie! 🎆', 'Noch eine Runde vor Mitternacht?'];
+    if (m === 1 && day === 1) return ['Frohes neues Jahr, Connie! 🍀', 'Auf ein Jahr voller Siege.'];
+    if (h >= 5 && h < 10) return [p(['Moin, Connie! ☕', 'Guten Morgen, Connie! ☕']), p(['Erst mal Kaffee, dann Karten?', 'Gut geschlafen?', 'Fritzi ist auch schon wach. Fast.'])];
+    if (h >= 10 && h < 12) return ['Moin, Connie!', p(['Schön, dass du da bist.', 'Zeit für eine kleine Runde?'])];
+    if (h >= 12 && h < 14) return ['Mahlzeit, Connie!', p(['Eine Runde zum Verdauen?', 'Kleine Mittagspause?'])];
+    if (h >= 14 && h < 18) return ['Moin, Connie! 🫖', p(['Zeit für ein Tässchen Tee?', 'Nachmittagsrunde?', 'Fritzi wartet schon.'])];
+    if (h >= 18 && h < 22) return ['Guten Abend, Connie! 🌅', p(['Feierabendrunde?', 'Gemütlich eine Runde zum Abend?'])];
+    return ['Noch wach, Connie? 🌙', p(['Eine Runde noch, dann ab ins Bett.', 'Fritzi schläft schon fast.'])];
+  }
+  let greetT;
+  function greet() {
+    const [t, s] = greetingText();
+    const g = $('#greet');
+    const head = Fritzi.svg.replace('<svg viewBox="0 0 110 80"', '<svg viewBox="76 0 40 48"');
+    g.innerHTML = `${head}<div><b>${t}</b><small>${s}</small></div>`;
+    g.querySelectorAll('[data-acc]').forEach(a => { a.style.display = a.dataset.acc === accessory() ? '' : 'none'; });
+    g.querySelectorAll('.eye-closed').forEach(e => { e.style.display = 'none'; });
+    g.hidden = false;
+    requestAnimationFrame(() => requestAnimationFrame(() => g.classList.add('show')));
+    clearTimeout(greetT);
+    greetT = setTimeout(hideGreet, 4500);
+    if (seasonNow() === 'birthday') setTimeout(() => FX.confetti(4000), 400);
+  }
+  function hideGreet() { const g = $('#greet'); g.classList.remove('show'); setTimeout(() => { g.hidden = true; }, 500); }
+  $('#greet').addEventListener('pointerdown', hideGreet);
+
+  Fritzi.init({
+    enabled: () => !!settings.fritzi,
+    canAppear: () => !!S && modal.hidden && !S.won && !busy && !drag,
+    bottom: () => Math.max(4, innerHeight - board.getBoundingClientRect().bottom + 4),
+    onTap: () => {
+      stats.fritziTaps++; saveStats();
+      if (stats.fritziTaps >= 10) unlock('fritzi');
+      return hint();
+    },
+  });
+
+  // ---------- Werkzeugleiste ----------
+  const guard = fn => () => { Fritzi.activity(); fn(); };
+  $('#btnNew').onclick = guard(() => {
+    if (busy) return;
+    if (S.counted && !S.won) confirmBox('Neues Spiel?', 'Das laufende Spiel wird beendet.', 'Neues Spiel', () => newGame());
+    else newGame();
+  });
+  $('#btnUndo').onclick = guard(undo);
+  $('#btnHint').onclick = guard(hint);
+  $('#btnMenu').onclick = guard(openMenu);
+  $('#autoBtn').onclick = guard(autoFinish);
+
+  // ---------- Zeit und Lebenszyklus ----------
+  setInterval(() => {
+    if (S && S.counted && !S.won && document.visibilityState === 'visible') {
+      S.elapsed++; updateHud();
+      if (S.elapsed % 5 === 0) save();
+    }
+  }, 1000);
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { save(); hiddenAt = Date.now(); }
+    else {
+      if (swReg) swReg.update().catch(() => {});
+      if (hiddenAt && Date.now() - hiddenAt > 20 * 60000) { greet(); startSeason(); Fritzi.setAccessory(accessory()); }
+    }
+  });
+  window.addEventListener('pagehide', save);
+  let resizeT;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { layout(true); FX.Season.resize(); }, 80); });
+  document.addEventListener('touchmove', e => { if (!e.target.closest('.sheet')) e.preventDefault(); }, { passive: false });
+
+  function save() {
+    if (!S) return;
+    LS.set('sp.state', S);
+    LS.set('sp.hist', hist.slice(-200));
+  }
+
+  // ---------- Offline und Updates ----------
+  let swReg = null, pendingReload = false, reloading = false;
+  function doReload() {
+    if (reloading) return;
+    reloading = true; save();
+    try { sessionStorage.setItem('sp.updated', '1'); } catch (e) {}
+    location.reload();
+  }
+  function getVersion() {
+    return new Promise(res => {
+      const c = navigator.serviceWorker && navigator.serviceWorker.controller;
+      if (!c) return res(null);
+      const ch = new MessageChannel();
+      ch.port1.onmessage = e => res(e.data);
+      c.postMessage('version', [ch.port2]);
+      setTimeout(() => res(null), 1500);
+    });
+  }
+  async function checkForUpdate() {
+    if (!swReg) { toast('Updates gibt es nur in der installierten App'); return; }
+    if (!navigator.onLine) { toast('Kein Internet. Später erneut versuchen.'); return; }
+    try {
+      await swReg.update();
+      toast(swReg.installing || swReg.waiting ? 'Update wird geladen …' : 'Die App ist auf dem neuesten Stand');
+    } catch (e) { toast('Update-Prüfung fehlgeschlagen'); }
+  }
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    let hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) { hadController = true; return; }
+      if (drag || busy || (S && S.won && !modal.hidden)) pendingReload = true; else doReload();
+    });
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {}); });
+  }
+
+  // ---------- Start ----------
+  applyLook();
+  document.body.classList.toggle('land', innerWidth > innerHeight);
+  const saved = LS.get('sp.state', null);
+  if (validState(saved)) {
+    S = saved;
+    hist = LS.get('sp.hist', []);
+    applyFaces();
+    layout(true);
+    updateHud();
+    refreshAuto();
+    if (S.won) setTimeout(() => showWin({ fast: false, record: false, fresh: [] }), 300);
+  } else {
+    newGame();
+  }
+  Fritzi.setAccessory(accessory());
+  startSeason();
+  let updated = false;
+  try { updated = !!sessionStorage.getItem('sp.updated'); sessionStorage.removeItem('sp.updated'); } catch (e) {}
+  if (updated) getVersion().then(v => toast('App aktualisiert' + (v ? ' auf Version ' + v : '')));
+  else setTimeout(greet, 700);
+
+  // Für automatische Tests
+  window.__sp = { get S() { return S; }, move, dealRow, newGame, listMoves, planFinish, autoFinish, hint, win, canDrop, runStart, get busy() { return busy; }, stats: () => stats, ach: () => ach, layout };
+})();
