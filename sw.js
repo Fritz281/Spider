@@ -2,7 +2,7 @@
  * Service Worker: macht die App offline-fähig und spielt Updates ein.
  * UPDATE VERÖFFENTLICHEN: Dateien ändern, hier VERSION erhöhen, alles hochladen.
  */
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const CACHE = 'spider-' + VERSION;
 const ASSETS = [
   './', 'index.html', 'style.css', 'spider-core.js', 'deals.js', 'fx.js', 'fritzi.js', 'garden.js', 'app.js',

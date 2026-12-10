@@ -23,7 +23,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* voll */ } },
   };
-  const DEFAULTS = { suits: 1, labels: 'en', bg: 'green', back: 'blue', fritzi: true, seasons: true };
+  const DEFAULTS = { suits: 1, labels: 'en', bg: 'green', back: 'blue', fritzi: true, fritziDelay: 30, seasons: true };
   let settings = Object.assign({}, DEFAULTS, LS.get('sp.settings', {}));
   const emptyStats = () => ({ played: 0, won: 0, bestTime: null, bestMoves: null, times: [] });
   let stats = Object.assign({ 1: emptyStats(), 2: emptyStats(), 4: emptyStats(), totalWins: 0, fritziTaps: 0, day: '', dayWins: 0 }, LS.get('sp.stats', {}));
@@ -668,7 +668,7 @@
       <h3>Aussehen</h3>
       <div class="row"><span>Hintergrund</span>${seg('bg', [['green', 'Grün'], ['sea', 'Nordsee'], ['sand', 'Sand']])}</div>
       <div class="row"><span>Kartenrücken</span><div class="backs">${backs}</div></div>
-      <div class="row"><span>Fritzi</span>${seg('fritzi', [['true', 'An'], ['false', 'Aus']])}</div>
+      <div class="row"><span>Fritzi kommt nach</span>${seg('fritziMode', [['15', '15 s'], ['30', '30 s'], ['60', '1 min'], ['120', '2 min'], ['off', 'Aus']])}</div>
       <div class="row"><span>Jahreszeiten</span>${seg('seasons', [['true', 'An'], ['false', 'Aus']])}</div>
       <h3>Statistik (${settings.suits} ${settings.suits === 1 ? 'Farbe' : 'Farben'})</h3>
       <div class="grid">
@@ -680,14 +680,16 @@
       <button class="btn primary" id="mClose">Schließen</button>
       <div class="ver">Version <span id="ver">…</span> · <a href="#" id="mUpd" style="color:#157a4b">Nach Update suchen</a></div>`);
     const refresh = () => {
-      modal.querySelectorAll('.seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(settings[sg.dataset.k]) === b.dataset.v)));
+      const cur = k => k === 'fritziMode' ? (settings.fritzi ? String(settings.fritziDelay) : 'off') : String(settings[k]);
+      modal.querySelectorAll('.seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.classList.toggle('on', cur(sg.dataset.k) === b.dataset.v)));
       modal.querySelectorAll('[data-back]').forEach(b => b.classList.toggle('on', b.dataset.back === settings.back));
       $('#suitNote').textContent = settings.suits !== S.suits ? 'gilt ab dem nächsten Spiel' : '';
     };
     modal.querySelectorAll('.seg button').forEach(b => {
       b.onclick = () => {
         const k = b.parentElement.dataset.k, v = b.dataset.v;
-        settings[k] = k === 'suits' ? +v : (v === 'true' ? true : v === 'false' ? false : v);
+        if (k === 'fritziMode') { settings.fritzi = v !== 'off'; if (v !== 'off') settings.fritziDelay = +v; }
+        else settings[k] = k === 'suits' ? +v : (v === 'true' ? true : v === 'false' ? false : v);
         LS.set('sp.settings', settings);
         if (k === 'labels') applyFaces();
         if (k === 'bg') applyLook();
@@ -774,6 +776,7 @@
 
   Fritzi.init({
     enabled: () => !!settings.fritzi,
+    enterAfter: () => (settings.fritziDelay || 30) * 1000,
     canAppear: () => !!S && modal.hidden && !S.won && !busy && !drag,
     bottom: () => Math.max(4, innerHeight - board.getBoundingClientRect().bottom + 4),
     onTap: () => {
@@ -814,6 +817,8 @@
   let resizeT;
   window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { layout(true); FX.Season.resize(); }, 80); });
   document.addEventListener('touchmove', e => { if (!e.target.closest('.sheet')) e.preventDefault(); }, { passive: false });
+  // Zoomen verhindern (Safari ignoriert user-scalable=no)
+  ['gesturestart', 'gesturechange', 'dblclick'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
 
   function save() {
     if (!S) return;
@@ -877,6 +882,20 @@
   try { updated = !!sessionStorage.getItem('sp.updated'); sessionStorage.removeItem('sp.updated'); } catch (e) {}
   if (updated) getVersion().then(v => toast('App aktualisiert' + (v ? ' auf Version ' + v : '')));
   else setTimeout(greet, 700);
+
+  // Hinweis im Browser: als Web-App installieren
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  let installShown = false;
+  try { installShown = !!sessionStorage.getItem('sp.install'); } catch (e) {}
+  if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent) && !installShown) {
+    setTimeout(() => {
+      const el = $('#install');
+      el.innerHTML = '<b>Tipp für Vollbild und Offline-Spiel</b>Unten auf <b style="display:inline">Teilen</b> tippen, dann „Zum Home-Bildschirm“. Danach die App über das neue Icon starten.<br><button>Verstanden</button>';
+      el.hidden = false;
+      el.querySelector('button').onclick = () => { el.hidden = true; };
+      try { sessionStorage.setItem('sp.install', '1'); } catch (e) {}
+    }, 5500);
+  }
 
   // Für automatische Tests
   window.__sp = { get S() { return S; }, move, dealRow, newGame, listMoves, planFinish, autoFinish, hint, win, canDrop, runStart, get busy() { return busy; }, stats: () => stats, ach: () => ach, layout };

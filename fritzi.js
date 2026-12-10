@@ -49,10 +49,11 @@
     wake: ['Huch! Bin wach, bin wach!', 'Oh! Hab nur kurz die Augen ausgeruht.'],
   };
   const pick = a => a[Math.floor(Math.random() * a.length)];
+  const val = v => (typeof v === 'function' ? v() : v);
 
   const el = document.getElementById('fritzi');
   el.innerHTML = SVG;
-  const opts = { onTap: () => 'hint', canAppear: () => true, bottom: () => 0, enabled: () => true, enterAfter: 45000, sleepAfter: 150000 };
+  const opts = { onTap: () => 'hint', canAppear: () => true, bottom: () => 0, enabled: () => true, enterAfter: 30000, sleepAfter: () => val(opts.enterAfter) + 120000 };
   let state = 'hidden', last = Date.now(), x = -130, bubbleT = 0, moveT = 0;
 
   function setX(nx, ms) {
@@ -131,7 +132,7 @@
     if (state === 'sleep') { el.classList.remove('sleep'); zzz(false); }
     if (state === 'enter') { clearTimeout(moveT); setX(currentX(), 0); el.classList.remove('walk'); }
     state = 'sit';
-    last = Date.now() - opts.enterAfter; // bleibt noch eine Weile sitzen
+    last = Date.now() - val(opts.enterAfter); // bleibt noch eine Weile sitzen
     const r = opts.onTap();
     bubble(pick(TEXT[r] || TEXT.hint), 4000);
   });
@@ -144,8 +145,8 @@
       return;
     }
     const idle = Date.now() - last;
-    if (state === 'hidden' && idle >= opts.enterAfter) enter();
-    else if (state === 'sit' && idle >= opts.sleepAfter) sleep();
+    if (state === 'hidden' && idle >= val(opts.enterAfter)) enter();
+    else if (state === 'sit' && idle >= val(opts.sleepAfter)) sleep();
   }, 1000);
 
   window.Fritzi = {

@@ -1,4 +1,7 @@
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+:root { --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+#board, #board * { touch-action: none; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
 body {
   position: fixed; inset: 0;
@@ -6,7 +9,7 @@ body {
   grid-template-rows: auto 1fr auto;
   grid-template-columns: 1fr;
   grid-template-areas: "bar" "board" "tool";
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  padding: var(--sat) var(--sar) 0 var(--sal);
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   font-size: 17px; color: #fff;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
@@ -27,7 +30,7 @@ body.bg-sand .slot { border-color: rgba(90,70,30,.3); background: rgba(90,70,30,
 }
 #bar b { font-weight: 600; }
 #board { grid-area: board; position: relative; overflow: hidden; z-index: 0; }
-#toolbar { grid-area: tool; display: flex; padding: 3px 6px calc(3px + env(safe-area-inset-bottom)); background: rgba(0,0,0,.25); z-index: 2; }
+#toolbar { grid-area: tool; display: flex; padding: 3px 6px calc(3px + var(--sab)); background: rgba(0,0,0,.25); z-index: 2; }
 #toolbar button {
   flex: 1; background: none; border: 0; color: #fff; font: inherit; font-size: 12px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -37,15 +40,18 @@ body.bg-sand .slot { border-color: rgba(90,70,30,.3); background: rgba(90,70,30,
 #toolbar button:disabled { opacity: .35; }
 #toolbar svg { width: 26px; height: 26px; stroke: #fff; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Querformat: Leiste rechts */
+/* Querformat: Leiste rechts, Breite plus Sicherheitsrand des iPhones */
 body.land {
-  grid-template-rows: auto 1fr; grid-template-columns: 1fr 78px;
+  grid-template-rows: auto 1fr; grid-template-columns: 1fr calc(76px + var(--sar));
   grid-template-areas: "board bar" "board tool";
-  padding: env(safe-area-inset-top) 0 0 env(safe-area-inset-left);
+  padding: var(--sat) 0 0 var(--sal);
 }
-body.land #bar { flex-direction: column; height: auto; gap: 2px; padding: 8px 4px 4px; font-size: 13px; background: rgba(0,0,0,.25); padding-right: env(safe-area-inset-right); }
-body.land #toolbar { flex-direction: column; padding: 4px calc(4px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) 4px; }
-body.land #toolbar button { flex: 1; max-height: 74px; }
+body.land #bar { flex-direction: column; height: auto; gap: 1px; padding: 10px calc(2px + var(--sar)) 6px 2px; font-size: 13px; background: rgba(0,0,0,.25); white-space: nowrap; }
+body.land #bar span { display: block; text-align: center; }
+body.land #toolbar { flex-direction: column; padding: 2px var(--sar) calc(4px + var(--sab)) 0; }
+body.land #toolbar button { flex: 1; max-height: 76px; font-size: 12.5px; white-space: nowrap; }
+body.land #toolbar svg { width: 28px; height: 28px; }
+body.land #board { margin-bottom: var(--sab); }
 
 /* Plätze */
 .slot {
@@ -89,11 +95,11 @@ body.land #toolbar button { flex: 1; max-height: 74px; }
 @keyframes hint { 0%,100% { box-shadow: 0 1px 2px rgba(0,0,0,.35); } 15%,85% { box-shadow: 0 0 0 3px #ffd84a, 0 0 16px 4px rgba(255,216,74,.8); } }
 
 #autoBtn {
-  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 5000;
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(70px + var(--sab)); z-index: 5000;
   background: #ffd84a; color: #2a2100; font-weight: 700; font-size: 18px; border: 0; border-radius: 999px; padding: 13px 26px;
   box-shadow: 0 6px 18px rgba(0,0,0,.35);
 }
-body.land #autoBtn { bottom: calc(16px + env(safe-area-inset-bottom)); left: calc(50% - 39px); }
+body.land #autoBtn { bottom: calc(16px + var(--sab)); left: calc(50% - 39px); }
 #autoBtn[hidden] { display: none; }
 
 /* Effekt-Ebenen */
@@ -103,7 +109,7 @@ body.land #autoBtn { bottom: calc(16px + env(safe-area-inset-bottom)); left: cal
 
 /* Begrüßung */
 #greet {
-  position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 10px); transform: translate(-50%, -140%);
+  position: fixed; left: 50%; top: calc(var(--sat) + 10px); transform: translate(-50%, -140%);
   z-index: 8500; background: rgba(255,255,255,.96); color: #1c1c1c; border-radius: 16px; padding: 10px 18px 10px 12px;
   display: flex; align-items: center; gap: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.3); font-size: 17px; max-width: 92vw;
   transition: transform .5s cubic-bezier(.2,1.2,.4,1);
@@ -142,16 +148,17 @@ body.land #autoBtn { bottom: calc(16px + env(safe-area-inset-bottom)); left: cal
 #modal { position: fixed; inset: 0; z-index: 9000; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 14px; }
 #modal[hidden] { display: none; }
 .sheet {
-  width: 100%; max-width: 460px; max-height: calc(100vh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; -webkit-overflow-scrolling: touch;
+  width: 100%; max-width: 460px; max-height: calc(100vh - 28px - var(--sat) - var(--sab)); overflow-y: auto; -webkit-overflow-scrolling: touch;
   background: #f7f7f5; color: #1c1c1c; border-radius: 18px; padding: 18px 18px 14px; box-shadow: 0 20px 50px rgba(0,0,0,.4); touch-action: pan-y;
 }
 .sheet.wide { max-width: 720px; }
 .sheet h2 { margin: 0 0 12px; font-size: 22px; text-align: center; }
 .sheet h3 { margin: 18px 0 6px; font-size: 14px; color: #666; text-transform: uppercase; letter-spacing: .05em; }
 .sheet p { margin: 0 0 12px; line-height: 1.4; text-align: center; color: #333; }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; }
-.seg { display: flex; flex-wrap: wrap; background: #e3e3df; border-radius: 10px; padding: 3px; }
-.seg button { border: 0; background: none; font: inherit; font-size: 15px; padding: 8px 11px; border-radius: 8px; color: #333; }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; margin: 8px 0; }
+.row > .seg, .row > .backs { margin-left: auto; }
+.seg { display: flex; flex-wrap: nowrap; background: #e3e3df; border-radius: 10px; padding: 3px; }
+.seg button { border: 0; background: none; font: inherit; font-size: 15px; padding: 8px 10px; white-space: nowrap; border-radius: 8px; color: #333; }
 .seg button.on { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18); font-weight: 600; color: #000; }
 .note { font-size: 13px !important; color: #777 !important; text-align: right !important; margin: -2px 0 4px !important; }
 .btn { display: block; width: 100%; min-height: 48px; margin-top: 10px; border: 0; border-radius: 12px; font: inherit; font-weight: 600; background: #e3e3df; color: #1c1c1c; }
@@ -180,8 +187,18 @@ body.land #autoBtn { bottom: calc(16px + env(safe-area-inset-bottom)); left: cal
 body.land .sheet h2 { margin-bottom: 8px; }
 
 #toast {
-  position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 40px); transform: translate(-50%, -20px);
+  position: fixed; left: 50%; top: calc(var(--sat) + 40px); transform: translate(-50%, -20px);
   z-index: 9700; background: rgba(20,20,20,.9); color: #fff; padding: 11px 18px; border-radius: 12px;
   font-size: 15px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: 90vw; text-align: center;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+#install {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + var(--sab)); z-index: 8400; width: min(92vw, 420px);
+  background: #fff; color: #1c1c1c; border-radius: 16px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 15px; line-height: 1.35;
+}
+#install[hidden] { display: none; }
+#install b { display: block; font-size: 16px; margin-bottom: 2px; }
+#install button { margin-top: 8px; border: 0; background: #157a4b; color: #fff; font: inherit; font-weight: 600; border-radius: 10px; padding: 8px 14px; }
+body.land #install { bottom: calc(14px + var(--sab)); left: calc(50% - 38px); }
+#probe { position: fixed; left: 0; top: 0; width: 1px; height: var(--sab); visibility: hidden; pointer-events: none; }
