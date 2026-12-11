@@ -23,7 +23,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* voll */ } },
   };
-  const DEFAULTS = { suits: 1, labels: 'en', bg: 'green', back: 'blue', fritzi: true, fritziDelay: 30, seasons: true };
+  const DEFAULTS = { suits: 1, labels: 'en', bg: 'green', back: 'blue', fritzi: true, fritziDelay: 30, seasons: true, dealEmpty: false };
   let settings = Object.assign({}, DEFAULTS, LS.get('sp.settings', {}));
   const emptyStats = () => ({ played: 0, won: 0, bestTime: null, bestMoves: null, times: [] });
   let stats = Object.assign({ 1: emptyStats(), 2: emptyStats(), 4: emptyStats(), totalWins: 0, fritziTaps: 0, day: '', dayWins: 0 }, LS.get('sp.stats', {}));
@@ -152,7 +152,9 @@
     if (!S.counted) { S.counted = true; stats[S.suits].played++; saveStats(); }
   }
 
+  let undoStreak = 0;
   function move(c, idx, t) {
+    undoStreak = 0;
     pushHist();
     const cards = S.cols[c].splice(idx);
     S.cols[t].push(...cards);
@@ -165,12 +167,13 @@
   function dealRow() {
     if (busy || S.won) return;
     if (!S.stock.length) { toast('Der Stapel ist leer'); return; }
-    const empty = S.cols.findIndex(p => !p.length);
+    const empty = settings.dealEmpty ? -1 : S.cols.findIndex(p => !p.length);
     if (empty >= 0) {
-      toast('Erst alle leeren Spalten füllen, dann austeilen');
+      toast('Erst alle leeren Spalten füllen, dann austeilen (änderbar im Menü)');
       flashEl(slots.tab[empty]);
       return;
     }
+    undoStreak = 0;
     pushHist();
     const row = S.stock.splice(0, 10);
     row.forEach((id, i) => { S.cols[i].push(id); S.up[id] = 1; cardEls[id].style.transitionDelay = (i * 45) + 'ms'; });
@@ -185,6 +188,9 @@
     if (!hist.length) { toast('Nichts zum Rückgängigmachen'); return; }
     Object.assign(S, JSON.parse(hist.pop()));
     S.usedUndo = true;
+    S.undoCount = (S.undoCount || 0) + 1;
+    undoStreak++;
+    if (undoStreak % 10 === 0) Fritzi.peek('undo');
     moved.clear();
     layout(); updateHud(); save(); refreshAuto();
   }
@@ -226,7 +232,10 @@
       moved.clear(); applyZ();
       busy = false;
       if (S.done.length === 8) win();
-      else refreshAuto();
+      else {
+        refreshAuto();
+        if (S.done.length % 3 === 0) Fritzi.peek('row');
+      }
     }, t);
   }
 
@@ -275,7 +284,7 @@
       if (q.length) flash([q[q.length - 1]], 'hint'); else flashEl(slots.tab[m.t]);
       return 'hint';
     }
-    const empty = S.cols.findIndex(p => !p.length);
+    const empty = settings.dealEmpty ? -1 : S.cols.findIndex(p => !p.length);
     if (empty >= 0) { toast('Fülle erst die leere Spalte, dann kannst du austeilen'); flashEl(slots.tab[empty]); return 'stock'; }
     flash([S.stock[S.stock.length - 1]], 'hint');
     toast('Tipp: Neue Karten vom Stapel austeilen');
@@ -368,7 +377,14 @@
     save();
     const piles = S.done.map(run => { const p = pos[run[0]]; const r = board.getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y, ids: run }; });
     const L = LABELS[settings.labels] || LABELS.en;
+    const d = now(), hr = d.getHours();
+    const isBday = d.getMonth() === 2 && d.getDate() === 18;
+    const bloom = stats.totalWins % Garden.PER === 0 && stats.totalWins <= Garden.PER * Garden.BUSHES;
+    const cat = isBday ? 'winBday' : (fast || (newBest && hadBest)) ? 'winFast' : bloom ? 'winBloom' : !S.usedHint ? 'winNoHint'
+      : (S.undoCount || 0) >= 10 ? 'winUndo' : (hr >= 23 || hr < 5) ? 'winLate' : 'win';
+    if (settings.fritzi) setTimeout(() => Fritzi.celebrate(cat), 300);
     const show = () => {
+      Fritzi.endCelebrate();
       showWin({ fast, record: newBest && hadBest, fresh });
       if (fast || (newBest && hadBest)) setTimeout(() => FX.fireworks(6000), 250);
     };
@@ -450,14 +466,15 @@
     let cw, ch, gap, colX, tabY, stockX, stockY, doneX, doneY, doneDX, doneDY, availH;
     if (land) {
       gap = Math.max(4, Math.round(bw * 0.008));
+      const topPad = 24; // Abstand zur iPhone-Oberkante (Wischgeste für Mitteilungen)
       cw = Math.floor((bw - gap * 13) / 11);
       ch = Math.round(cw * 1.4);
-      if (ch > bh * 0.34) { ch = Math.floor(bh * 0.34); cw = Math.floor(ch / 1.4); }
+      if (ch > (bh - topPad) * 0.34) { ch = Math.floor((bh - topPad) * 0.34); cw = Math.floor(ch / 1.4); }
       const railX = bw - cw - gap;
       const step = (railX - gap * 2 - gap - cw) / 9;
       colX = i => Math.round(gap + i * step);
-      tabY = gap; availH = bh - gap;
-      stockX = railX; stockY = gap;
+      tabY = topPad; availH = bh - gap;
+      stockX = railX; stockY = topPad;
       doneX = railX; doneY = gap + ch + gap * 4; doneDX = 0;
       doneDY = Math.min(ch * 0.24, Math.max(4, (bh - gap - ch - doneY) / 7));
     } else {
@@ -499,8 +516,11 @@
       for (let k = 0; k < p.length - 1; k++) S.up[p[k]] ? nUp++ : nDown++;
       const avail = availH - tabY;
       const need = () => ch + nDown * down + nUp * upOff;
+      // 1. verdeckte Karten stauchen, 2. offene bis zur Lesbarkeitsgrenze, 3. notfalls enger, damit die Spalte immer passt
       if (need() > avail && nDown) down = Math.max(ch * 0.05, (avail - ch - nUp * upOff) / nDown);
       if (need() > avail && nUp) upOff = Math.max(ch * 0.16, (avail - ch - nDown * down) / nUp);
+      if (need() > avail && nDown) down = Math.max(2, (avail - ch - nUp * upOff) / nDown);
+      if (need() > avail && nUp) upOff = Math.max(3, (avail - ch - nDown * down) / nUp);
       let y = tabY;
       // enge Spalte: Wert kleiner schreiben, damit er ganz sichtbar bleibt
       const rk = upOff < cw * 0.42 ? Math.max(11, Math.floor(upOff * 0.92)) + 'px' : '';
@@ -664,6 +684,7 @@
       <div class="row"><span>Schwierigkeit</span>${seg('suits', [[1, '1 Farbe'], [2, '2 Farben'], [4, '4 Farben']])}</div>
       <p class="note" id="suitNote"></p>
       <div class="row"><span>Bildkarten</span>${seg('labels', [['en', 'J Q K'], ['de', 'B D K']])}</div>
+      <div class="row"><span>Austeilen trotz leerer Spalte</span>${seg('dealEmpty', [['false', 'Nein (klassisch)'], ['true', 'Ja']])}</div>
       <button class="btn" id="mRestart">Dieses Spiel neu beginnen</button>
       <h3>Aussehen</h3>
       <div class="row"><span>Hintergrund</span>${seg('bg', [['green', 'Grün'], ['sea', 'Nordsee'], ['sand', 'Sand']])}</div>
@@ -709,11 +730,25 @@
   }
 
   function openGarden(fromWin) {
-    const gi = Garden.info(stats.totalWins);
-    openModal(`<h2>Connies Garten</h2>${Garden.svg(stats.totalWins)}
-      <p style="margin-top:10px">${stats.totalWins} ${stats.totalWins === 1 ? 'Sieg' : 'Siege'} · ${gi.blooming} von ${gi.total} Rhododendren blühen<br><span style="color:#666;font-size:15px">${gi.next}</span></p>
-      ${fromWin ? '<button class="btn primary" id="gNew">Neues Spiel</button>' : '<button class="btn primary" id="gBack">Zurück</button>'}`, true);
+    const w = stats.totalWins, gi = Garden.info(w);
+    const watered = LS.get('sp.watered', -1);
+    const water = watered < w || watered < 0; // nach jedem Sieg (und beim allerersten Besuch) wird gegossen
+    let target = null, from = null, to = null;
+    if (water) {
+      const full = Garden.PER * Garden.BUSHES;
+      if (w > 0 && w <= full) {
+        target = Math.min(Garden.BUSHES - 1, Math.floor((w - 1) / Garden.PER));
+        from = Garden.stage(Math.max(0, watered), target); to = Garden.stage(w, target);
+        if (from === to) from = null;
+      } else target = w === 0 ? 0 : rnd(Garden.BUSHES);
+      LS.set('sp.watered', w);
+    }
+    const acc = accessory();
+    openModal(`<h2>Connies Garten</h2><div class="gwrap">${Garden.svg(w, { acc, target, growFrom: from })}<div class="gside">
+      <p><b>${w} ${w === 1 ? 'Sieg' : 'Siege'}</b><br>${gi.blooming} von ${gi.total} Rhododendren blühen<br><span style="color:#666;font-size:15px">${gi.next}</span></p>
+      ${fromWin ? '<button class="btn primary" id="gNew">Neues Spiel</button>' : '<button class="btn primary" id="gBack">Zurück</button>'}</div></div>`, true);
     if (fromWin) $('#gNew').onclick = () => newGame(); else $('#gBack').onclick = openMenu;
+    if (water && target != null) setTimeout(() => Garden.animate(modal, target, from != null ? to : null), 350);
   }
   function openAchievements() {
     const n = ACH.filter(a => ach[a.id]).length;
@@ -776,6 +811,7 @@
 
   Fritzi.init({
     enabled: () => !!settings.fritzi,
+    isNight: () => { const h = now().getHours(); return h >= 23 || h < 5; },
     enterAfter: () => (settings.fritziDelay || 30) * 1000,
     canAppear: () => !!S && modal.hidden && !S.won && !busy && !drag,
     bottom: () => Math.max(4, innerHeight - board.getBoundingClientRect().bottom + 4),
@@ -810,7 +846,7 @@
     if (document.visibilityState === 'hidden') { save(); hiddenAt = Date.now(); }
     else {
       if (swReg) swReg.update().catch(() => {});
-      if (hiddenAt && Date.now() - hiddenAt > 20 * 60000) { greet(); startSeason(); Fritzi.setAccessory(accessory()); }
+      if (hiddenAt && Date.now() - hiddenAt > 20 * 60000) { greet(); startSeason(); Fritzi.setAccessory(accessory()); Fritzi.setCake(seasonNow() === 'birthday'); }
     }
   });
   window.addEventListener('pagehide', save);
@@ -877,7 +913,9 @@
     newGame();
   }
   Fritzi.setAccessory(accessory());
+  Fritzi.setCake(seasonNow() === 'birthday');
   startSeason();
+  if (seasonNow() === 'birthday') setTimeout(() => Fritzi.visit(Fritzi.pick('bday')), 5200);
   let updated = false;
   try { updated = !!sessionStorage.getItem('sp.updated'); sessionStorage.removeItem('sp.updated'); } catch (e) {}
   if (updated) getVersion().then(v => toast('App aktualisiert' + (v ? ' auf Version ' + v : '')));

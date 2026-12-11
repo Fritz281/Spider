@@ -1,4 +1,5 @@
-/* Fritzi, die Schildkröte: kommt nach längerem Überlegen vorbei, gibt Tipps, schläft ein */
+/* Fritzi, die Schildkröte (ein Er): kommt nach längerem Überlegen vorbei, gibt Tipps, schläft ein,
+   feiert Siege mit, kommentiert fertige Reihen und viel „Zurück“. Texte stehen unten in TEXT. */
 (function () {
   'use strict';
   const SVG = `
@@ -15,7 +16,8 @@
       <circle cx="97" cy="34" r="12.5" fill="#9ccc6e"/>
       <g class="eye-open"><circle cx="101" cy="31" r="3.1" fill="#1b1b1b"/><circle cx="102.2" cy="29.8" r="1.1" fill="#fff"/></g>
       <path class="eye-closed" d="M97.5 31.5 q3.5 3 7 0" stroke="#1b1b1b" stroke-width="1.8" fill="none" stroke-linecap="round"/>
-      <path d="M100 38.5 q4 3 7.5 -1" stroke="#2d4a1c" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+      <path class="smile" d="M100 38.5 q4 3 7.5 -1" stroke="#2d4a1c" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+      <ellipse class="yawn" cx="104.5" cy="39.5" rx="3.2" ry="4" fill="#6b2b20" style="display:none"/>
       <circle cx="95.5" cy="37.5" r="2.7" fill="#f4a3b4" opacity=".8"/>
       <g data-acc="santa"><path d="M85 26 Q96 6 113 19 L109 26Z" fill="#d62839"/><rect x="83" y="23" width="27" height="6" rx="3" fill="#fff"/><circle cx="113" cy="18" r="4" fill="#fff"/></g>
       <g data-acc="beanie"><path d="M85 27 Q97 8 109 27Z" fill="#3d6fd6"/><rect x="84" y="24" width="26" height="6" rx="3" fill="#2a54ad"/><circle cx="97" cy="10" r="4.2" fill="#fff"/></g>
@@ -32,44 +34,118 @@
       <path d="M65 36 L77 40 L82 53 L68 53 L63 44Z"/>
     </g>
     <path d="M11 55 H90 Q90 62 84 62 H17 Q11 62 11 55Z" fill="#c9a86a"/>
+    <g data-cake style="display:none">
+      <rect x="34" y="1" width="34" height="14" rx="3" fill="#f7d9a8"/>
+      <rect x="34" y="1" width="34" height="5" rx="2.5" fill="#ff8fb3"/>
+      <circle cx="40" cy="3" r="2.6" fill="#e0263b"/><circle cx="62" cy="3" r="2.6" fill="#e0263b"/>
+      <rect x="49.5" y="-11" width="3" height="12" rx="1" fill="#4cc9f0"/>
+      <ellipse class="flame" cx="51" cy="-14" rx="2.6" ry="4" fill="#ffb703"/>
+    </g>
   </g>
 </svg>`;
 
   const TEXT = {
+    // erscheint nach der Wartezeit
     enter: [
-      'Moin, Connie! Brauchst du Hilfe? Tipp mich an!',
-      'Hmm, knifflig? Ich hätte da eine Idee. Tipp mich an!',
-      'Ganz in Ruhe, Connie. Ich bin auch nicht die Schnellste.',
-      'Na, Connie? Tipp mich an, dann zeig ich dir was.',
-      'Ich guck mal mit. Wenn du willst: einmal antippen!',
+      "Moin, Connie! Brauchst du 'nen Tipp? Einfach antippen.",
+      'So lange hab ich zuletzt über ein Salatblatt nachgedacht. Soll ich helfen?',
+      'Keine Eile, Connie. Schildkröten werden alt, weil sie nie hetzen.',
+      "Ich hab Zeit. Viel Zeit. Ich bin 'ne Schildkröte.",
+      'Ich guck nur ganz unauffällig mit. Antippen, wenn du magst.',
+      'Hmm, knifflig, was? Ich hätte da so eine Ahnung.',
+      'Ich hab mich extra beeilt. Also, für meine Verhältnisse.',
+      'Schildkrötenweisheit gefällig? Einmal antippen genügt.',
+      'Ich hab da was gesehen. Verrat ich aber nur, wenn du mich antippst.',
     ],
-    hint: ['Guck mal hier!', 'Probier mal das!', 'Das hier könnte klappen.', 'Schildkrötentipp: da!', 'Ich würde das hier nehmen.'],
-    stock: ['Vielleicht mal neue Karten austeilen?', 'Ich würde den Stapel antippen.'],
-    stuck: ['Oh, das ist knifflig. Vielleicht ein paar Züge „Zurück“?'],
-    wake: ['Huch! Bin wach, bin wach!', 'Oh! Hab nur kurz die Augen ausgeruht.'],
+    // erscheint nach 23 Uhr (mit Gähnen)
+    night: [
+      '*gähn* Noch wach, Connie? Ich bin schon halb im Panzer verschwunden.',
+      'Es ist spät, Connie. Eine Runde noch, dann ab ins Bett?',
+    ],
+    // beim Antippen, wenn er einen Zug zeigt
+    hint: [
+      'Guck mal hier! Hab ich mit meinen kleinen Augen sofort gesehen.',
+      "Probier's mal damit.",
+      'Da! Und jetzt tu so, als wärst du selbst drauf gekommen.',
+      'Das hier. Gern geschehen. Als Bezahlung nehm ich eine Erdbeere.',
+      'Ganz ehrlich? Ich würde das hier nehmen.',
+      'Psst, nicht weitersagen: da!',
+      'Langsam, aber sicher: hier entlang.',
+      'Das hätte ich dir schon vor fünf Minuten sagen können.',
+      "Ich zeig's dir. Zählt dann aber nicht mehr für „Ganz allein“.",
+      'Schildkrötentipp: Da geht was.',
+    ],
+    stock: [
+      'Ich würd mal neue Karten austeilen. Frischer Wind von der Nordsee!',
+      'Tipp mal auf den Stapel. Glaub mir, ich hatte genug Zeit zum Nachdenken.',
+    ],
+    stuck: ['Puh, da komm sogar ich nicht weiter. Vielleicht ein paar Züge zurück?'],
+    wake: [
+      'Huch! Ich war wach. Ich hab nur mit geschlossenen Augen nachgedacht.',
+      'Oh! Schon weiter? Ich hab grad von Salat geträumt.',
+    ],
+    // kurz vom Rand: fertige Reihe (3. und 6.) und viel „Zurück“
+    row: ['Zack, eine Reihe weg!', 'Wieder eine Reihe fertig. Läuft bei dir!', 'Ordnung muss sein. Schöne Reihe!', 'Eine Reihe weniger. Weiter so, Connie!'],
+    undo: ['Zehnmal zurück? Ich bin ja auch langsam, aber wenigstens vorwärts.', 'Rückwärts kann ich auch. Aber nicht so gut wie du.'],
+    // beim Sieg
+    win: [
+      'Gewonnen! Ich hab nie an dir gezweifelt. Na gut, einmal kurz.',
+      'Bravo, Connie! Das feier ich mit einer Erdbeere.',
+      'Sauber! Und ich hab nur zugeguckt.',
+      'Alle Karten weg. Jetzt hab ich Zeit für ein Nickerchen.',
+      'Spitzenklasse! Ich würde ja klatschen, aber meine Beine sind zu kurz.',
+      'Gewonnen! Ich mach jetzt meinen Freudentanz. Dauert ein bisschen.',
+      'Wieder ein Sieg für den Garten. Die Rhododendren freuen sich.',
+      'Ich bin stolz auf dich, Connie. Und ein bisschen auf mich.',
+    ],
+    winFast: ['So schnell? Da komm ich ja gar nicht hinterher.', 'Neue Bestzeit! Ich war noch nicht mal richtig da.', 'Das ging fixer, als ich gucken kann.', 'Rekord! Das schreib ich in mein Schildkrötentagebuch.'],
+    winNoHint: ['Ganz ohne mich geschafft? Beeindruckend. Und ein bisschen beleidigend.', 'Kein einziger Tipp. Brauchst du mich überhaupt noch?'],
+    winUndo: ['Gewonnen! Mit ein paar Umwegen. Aber wer zählt schon mit? Ich. Ich zähl mit.', 'Viele Wege führen zum Ziel. Du hast so ziemlich alle genommen.'],
+    winLate: ['Gewonnen! Und jetzt ab ins Bett, Connie.'],
+    winBday: ['Ein Sieg zum Geburtstag! Das schönste Geschenk. Gleich nach Erdbeeren.'],
+    winBloom: ['Guck mal in den Garten, da blüht was Neues!'],
+    bday: ['Alles Gute zum Geburtstag, Connie! Der Kuchen ist für dich. Die Erdbeeren hab ich schon runtergefuttert.'],
   };
-  const pick = a => a[Math.floor(Math.random() * a.length)];
+
+  // Ziehbeutel: jeder Text einmal, bevor sich einer wiederholt; nie zweimal hintereinander derselbe
+  let bags = {};
+  try { bags = JSON.parse(localStorage.getItem('sp.bags') || '{}'); } catch (e) { bags = {}; }
+  function pick(cat) {
+    const list = TEXT[cat] || TEXT.hint;
+    let bag = bags[cat];
+    if (!bag || !Array.isArray(bag.items) || !bag.items.length || bag.n !== list.length) {
+      const items = list.map((_, i) => i);
+      for (let i = items.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [items[i], items[j]] = [items[j], items[i]]; }
+      const last = bag ? bag.last : -1;
+      if (items.length > 1 && items[items.length - 1] === last) [items[0], items[items.length - 1]] = [items[items.length - 1], items[0]];
+      bag = bags[cat] = { items, last, n: list.length };
+    }
+    const i = bag.items.pop();
+    bag.last = i;
+    try { localStorage.setItem('sp.bags', JSON.stringify(bags)); } catch (e) {}
+    return list[i];
+  }
   const val = v => (typeof v === 'function' ? v() : v);
 
   const el = document.getElementById('fritzi');
   el.innerHTML = SVG;
-  const opts = { onTap: () => 'hint', canAppear: () => true, bottom: () => 0, enabled: () => true, enterAfter: 30000, sleepAfter: () => val(opts.enterAfter) + 120000 };
-  let state = 'hidden', last = Date.now(), x = -130, bubbleT = 0, moveT = 0;
+  const opts = {
+    onTap: () => 'hint', canAppear: () => true, bottom: () => 0, enabled: () => true, isNight: () => false,
+    enterAfter: 30000, sleepAfter: () => val(opts.enterAfter) + 120000,
+  };
+  let state = 'hidden', last = Date.now(), bubbleT = 0, moveT = 0;
 
   function setX(nx, ms) {
     el.style.transition = ms ? `transform ${ms}ms linear` : 'none';
     el.style.transform = `translateX(${nx}px)`;
-    x = nx;
   }
-  function currentX() {
-    const r = el.getBoundingClientRect();
-    return r.left;
-  }
-  function bubble(text, ms) {
+  const currentX = () => el.getBoundingClientRect().left;
+  function bubble(text, ms, left) {
     clearTimeout(bubbleT);
     el.querySelectorAll('.bubble').forEach(b => b.remove());
     if (!text) return;
     const b = document.createElement('div'); b.className = 'bubble'; b.textContent = text;
+    if (left != null) b.style.left = left + 'px';
     el.appendChild(b);
     bubbleT = setTimeout(() => b.remove(), ms || 5000);
   }
@@ -77,14 +153,22 @@
     el.querySelectorAll('.zzz').forEach(z => z.remove());
     if (on) ['z', 'Z', 'z'].forEach(t => { const s = document.createElement('span'); s.className = 'zzz'; s.textContent = t; el.appendChild(s); });
   }
-
-  function enter() {
-    state = 'enter';
+  function yawn() {
+    el.classList.add('yawning');
+    setTimeout(() => el.classList.remove('yawning'), 1600);
+  }
+  function show(z) {
     el.hidden = false;
-    el.classList.remove('flip', 'sleep');
+    el.classList.remove('flip', 'sleep', 'hop', 'walk');
+    el.style.zIndex = z || '';
+    el.style.pointerEvents = '';
     el.style.bottom = opts.bottom() + 'px';
-    setX(-130, 0);
-    void el.offsetWidth;
+  }
+
+  function enter(text) {
+    state = 'enter';
+    show();
+    setX(-130, 0); void el.offsetWidth;
     const target = Math.round(innerWidth * 0.26);
     const ms = (target + 130) / 38 * 1000; // gemächliche 38 Pixel pro Sekunde
     el.classList.add('walk');
@@ -94,7 +178,9 @@
       if (state !== 'enter') return;
       el.classList.remove('walk');
       state = 'sit';
-      bubble(pick(TEXT.enter), 6500);
+      const night = opts.isNight();
+      if (night) yawn();
+      bubble(text || pick(night ? 'night' : 'enter'), text ? 9000 : 6500);
     }, ms);
   }
   function sleep() {
@@ -105,7 +191,7 @@
     zzz(true);
   }
   function leave(fast) {
-    if (state === 'hidden' || state === 'leave') return;
+    if (state === 'hidden' || state === 'leave' || state === 'peek' || state === 'celebrate') return;
     const wasAsleep = state === 'sleep';
     state = 'leave';
     clearTimeout(moveT);
@@ -119,25 +205,65 @@
       setX(-130, ms);
       moveT = setTimeout(hide, ms + 50);
     };
-    if (wasAsleep && !fast) { el.classList.remove('sleep'); zzz(false); bubble(pick(TEXT.wake), 1400); moveT = setTimeout(go, 1300); }
+    if (wasAsleep && !fast) { el.classList.remove('sleep'); zzz(false); bubble(pick('wake'), 1800); moveT = setTimeout(go, 1700); }
     else go();
   }
   function hide() {
-    state = 'hidden'; el.hidden = true; el.classList.remove('walk', 'flip', 'sleep'); zzz(false); bubble(null);
+    state = 'hidden'; el.hidden = true;
+    el.classList.remove('walk', 'flip', 'sleep', 'hop');
+    el.style.zIndex = ''; el.style.pointerEvents = '';
+    zzz(false); bubble(null);
+  }
+
+  // kurz vom linken Rand hereinschauen
+  function peek(cat) {
+    if (!opts.enabled() || (state !== 'hidden')) return false;
+    state = 'peek';
+    show(850);
+    el.style.pointerEvents = 'none';
+    setX(-130, 0); void el.offsetWidth;
+    setX(-38, 350);
+    bubble(pick(cat), 2900, 70);
+    clearTimeout(moveT);
+    moveT = setTimeout(() => {
+      setX(-130, 350);
+      moveT = setTimeout(hide, 400);
+    }, 3000);
+    return true;
+  }
+
+  // beim Sieg: läuft vor die fliegenden Karten, hüpft und sagt etwas
+  function celebrate(cat) {
+    clearTimeout(moveT);
+    zzz(false);
+    state = 'celebrate';
+    show(9700); // über der Gewinn-Kaskade
+    el.style.pointerEvents = 'none';
+    setX(-130, 0); void el.offsetWidth;
+    const target = Math.round(innerWidth * 0.3);
+    const ms = 1300;
+    el.classList.add('walk');
+    setX(target, ms);
+    moveT = setTimeout(() => {
+      el.classList.remove('walk');
+      el.classList.add('hop');
+      bubble(pick(cat), 15000);
+    }, ms);
   }
 
   el.addEventListener('pointerdown', e => {
     e.stopPropagation(); e.preventDefault();
-    if (state === 'leave' || state === 'hidden') return;
+    if (state === 'leave' || state === 'hidden' || state === 'peek' || state === 'celebrate') return;
     if (state === 'sleep') { el.classList.remove('sleep'); zzz(false); }
     if (state === 'enter') { clearTimeout(moveT); setX(currentX(), 0); el.classList.remove('walk'); }
     state = 'sit';
     last = Date.now() - val(opts.enterAfter); // bleibt noch eine Weile sitzen
     const r = opts.onTap();
-    bubble(pick(TEXT[r] || TEXT.hint), 4000);
+    bubble(pick(TEXT[r] ? r : 'hint'), 4500);
   });
 
   setInterval(() => {
+    if (state === 'peek' || state === 'celebrate') return;
     if (document.hidden) { last = Date.now(); return; }
     if (!opts.enabled() || !opts.canAppear()) {
       last = Date.now();
@@ -151,11 +277,17 @@
 
   window.Fritzi = {
     init(o) { Object.assign(opts, o); },
-    activity() { last = Date.now(); if (state !== 'hidden') leave(false); },
+    activity() { last = Date.now(); if (state !== 'hidden' && state !== 'peek' && state !== 'celebrate') leave(false); },
     setAccessory(name) { el.querySelectorAll('[data-acc]').forEach(g => { g.style.display = g.dataset.acc === name ? '' : 'none'; }); },
+    setCake(on) { const c = el.querySelector('[data-cake]'); if (c) c.style.display = on ? '' : 'none'; },
     hideNow() { clearTimeout(moveT); hide(); last = Date.now(); },
+    peek, celebrate,
+    endCelebrate() { if (state === 'celebrate') { clearTimeout(moveT); hide(); last = Date.now(); } },
+    visit(text) { if (state === 'hidden' && opts.enabled()) enter(text); },
+    pick,
     get state() { return state; },
     svg: SVG,
+    TEXT,
     _force(s) { if (s === 'enter') enter(); if (s === 'sleep') sleep(); }, // für Tests
   };
 })();

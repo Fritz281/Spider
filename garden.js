@@ -8,8 +8,11 @@
   const PER = 4; // Siege pro Rhododendron bis zur Blüte
   const EXTRAS = [
     { at: 30, name: 'ein Strandkorb' }, { at: 40, name: 'Möwen' }, { at: 50, name: 'Schmetterlinge' },
-    { at: 75, name: 'Fritzi im Garten' }, { at: 100, name: 'ein Regenbogen' },
+    { at: 75, name: 'eine Sonnenbrille für Fritzi' }, { at: 100, name: 'ein Regenbogen' },
   ];
+
+  const SIT = { x: 548, y: 154 }; // Fritzis Platz auf der Düne
+  const stage = (p, i) => Math.max(0, Math.min(4, p - i * PER));
 
   function prng(seed) { let s = seed * 9301 + 49297; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
 
@@ -43,7 +46,8 @@
     return s + '</g>';
   }
 
-  function svg(points) {
+  function svg(points, o) {
+    o = o || {};
     const p = Math.max(0, points | 0);
     let s = `<svg class="garden" viewBox="0 0 640 310" xmlns="http://www.w3.org/2000/svg">
 <defs>
@@ -69,10 +73,20 @@
 <path d="M0 205 q160 -14 320 -4 q160 10 320 -2 V310 H0Z" fill="url(#glawn)"/>
 <g fill="#4f8a3a" opacity=".5"><circle cx="30" cy="300" r="2"/><circle cx="220" cy="298" r="2"/><circle cx="430" cy="302" r="2"/><circle cx="610" cy="296" r="2"/></g>`;
     if (p >= 30) s += `<g transform="translate(150,152) scale(.75)"><path d="M-30 50 V8 Q-30 -12 0 -14 Q30 -12 30 8 V50Z" fill="#f2efe6"/><path d="M-24 46 V10 Q-24 -6 0 -8 Q24 -6 24 10 V46Z" fill="#2f7fb8"/><path d="M-24 18 H24 M-24 28 H24 M-24 38 H24" stroke="#fff" stroke-width="3.5"/><rect x="-32" y="44" width="64" height="9" rx="2" fill="#c9a86a"/></g>`;
-    BUSHES.forEach((b, i) => { s += bush(i, Math.max(0, Math.min(4, p - i * PER))); });
+    BUSHES.forEach((b, i) => {
+      const st = (o.target === i && o.growFrom != null) ? o.growFrom : stage(p, i);
+      s += `<g id="gb${i}">${bush(i, st)}</g>`;
+    });
     if (p >= 40) s += `<g stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round"><path d="M200 70 q6 -6 12 0 q6 -6 12 0"/><path d="M250 92 q5 -5 10 0 q5 -5 10 0"/><path d="M470 84 q6 -6 12 0 q6 -6 12 0"/></g>`;
     if (p >= 50) s += `<g><g transform="translate(120,215) rotate(-15)"><ellipse cx="-5" cy="0" rx="6" ry="9" fill="#ffd84a"/><ellipse cx="5" cy="0" rx="6" ry="9" fill="#ffb703"/></g><g transform="translate(425,228) rotate(10)"><ellipse cx="-5" cy="0" rx="6" ry="9" fill="#a0c4ff"/><ellipse cx="5" cy="0" rx="6" ry="9" fill="#7aa7f5"/></g><g transform="translate(525,210) rotate(-5)"><ellipse cx="-4" cy="0" rx="5" ry="8" fill="#ffadad"/><ellipse cx="4" cy="0" rx="5" ry="8" fill="#ff8fa3"/></g></g>`;
-    if (p >= 75 && window.Fritzi) s += `<style>.gfritzi [data-acc]{display:none}.gfritzi [data-acc=sun]{display:inline}.gfritzi .eye-closed{display:none}</style><g class="gfritzi" transform="translate(400,250) scale(.55)">${window.Fritzi.svg.replace(/<svg[^>]*>/, '').replace('</svg>', '')}</g>`;
+    if (window.Fritzi) {
+      const acc = p >= 75 ? 'sun' : (o.acc || '');
+      const inner = window.Fritzi.svg.replace(/<svg[^>]*>/, '').replace('</svg>', '');
+      s += `<style>.gfritzi [data-acc],.gfritzi [data-cake],.gfritzi .eye-closed,.gfritzi .yawn{display:none}.gfritzi [data-acc="${acc}"]{display:inline}</style>`;
+      s += `<g id="gcan" opacity="0"><g id="gcanIn"><rect x="0" y="0" width="16" height="12" rx="2.5" fill="#7d93a3"/><path d="M15 4 L28 -4" stroke="#7d93a3" stroke-width="3" stroke-linecap="round"/><path d="M3 0 q5 -9 10 0" stroke="#5f7482" stroke-width="2" fill="none"/></g></g>`;
+      s += `<g id="gdrops" opacity="0" fill="#4cc9f0">${[0, 1, 2, 3, 4].map(() => '<circle r="2.2"/>').join('')}</g>`;
+      s += `<g id="gfr" transform="translate(${SIT.x},${SIT.y}) scale(.5)"><g id="gfrIn" class="gfritzi" transform="translate(110,0) scale(-1,1)">${inner}</g></g>`;
+    }
     return s + '</svg>';
   }
 
@@ -88,5 +102,69 @@
     return { blooming, total: BUSHES.length, next, full: p >= full };
   }
 
-  window.Garden = { svg, info, PER, BUSHES: BUSHES.length };
+  // Fritzi läuft zur Pflanze, gießt, die Pflanze wächst, dann setzt er sich zurück auf die Düne (unter 3 Sekunden)
+  function animate(root, i, toStage, done) {
+    const g = root.querySelector('#gfr'), inner = root.querySelector('#gfrIn');
+    const can = root.querySelector('#gcan'), canIn = root.querySelector('#gcanIn'), dropsG = root.querySelector('#gdrops');
+    if (!g) return;
+    const drops = [...dropsG.querySelectorAll('circle')];
+    const b = BUSHES[i];
+    const leftOfBush = b.x + 85 > 636;             // ganz rechts: von links gießen
+    const tx = leftOfBush ? b.x - 84 : b.x + 24, ty = b.y - 38;
+    const faceLeft = !leftOfBush;
+    const T1 = 1100, T2 = 1000, T3 = 850;
+    const place = (x, y, left) => {
+      g.setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)}) scale(.5)`);
+      inner.setAttribute('transform', left ? 'translate(110,0) scale(-1,1)' : '');
+    };
+    const ease = t => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+    const cx = faceLeft ? tx - 14 : tx + 52, cy = ty + 2;
+    // Tülle nach dem Kippen um 28 Grad: ca. 30 Einheiten seitlich, 7 tiefer; Ziel ist der Boden an der Pflanze
+    const tipX = faceLeft ? cx - 30 : cx + 30, tipY = cy + 7, endX = b.x + (faceLeft ? 6 : -6), endY = b.y - 4;
+    let grown = false;
+    const t0 = performance.now();
+    inner.classList.add('walk');
+    const frame = now => {
+      if (!root.isConnected) return;
+      const t = now - t0;
+      if (t < T1) {
+        const k = ease(t / T1);
+        place(SIT.x + (tx - SIT.x) * k, SIT.y + (ty - SIT.y) * k, tx < SIT.x);
+      } else if (t < T1 + T2) {
+        inner.classList.remove('walk');
+        place(tx, ty, faceLeft);
+        can.setAttribute('opacity', '1');
+        can.setAttribute('transform', `translate(${cx},${cy})`);
+        canIn.setAttribute('transform', `${faceLeft ? 'scale(-1,1) ' : ''}rotate(28 8 6)`);
+        dropsG.setAttribute('opacity', '1');
+        drops.forEach((d, n) => {
+          const ph = ((t - T1) / 420 + n / drops.length) % 1;
+          d.setAttribute('cx', (tipX + (endX - tipX) * ph + (n - 2) * 1.5).toFixed(1));
+          d.setAttribute('cy', (tipY + (endY - tipY) * ph * ph).toFixed(1));
+        });
+        if (!grown && t > T1 + T2 * 0.55) {
+          grown = true;
+          if (toStage != null) {
+            const gb = root.querySelector('#gb' + i);
+            gb.innerHTML = bush(i, toStage);
+            gb.classList.remove('gpop'); void gb.getBBox(); gb.classList.add('gpop');
+          }
+        }
+      } else if (t < T1 + T2 + T3) {
+        can.setAttribute('opacity', '0'); dropsG.setAttribute('opacity', '0');
+        inner.classList.add('walk');
+        const k = ease((t - T1 - T2) / T3);
+        place(tx + (SIT.x - tx) * k, ty + (SIT.y - ty) * k, SIT.x < tx);
+      } else {
+        inner.classList.remove('walk');
+        place(SIT.x, SIT.y, true);
+        if (done) done();
+        return;
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  window.Garden = { svg, info, animate, stage, PER, BUSHES: BUSHES.length };
 })();
