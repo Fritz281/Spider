@@ -138,6 +138,9 @@ body.land #autoBtn { bottom: calc(16px + var(--sab)); left: calc(50% - 39px); }
 @keyframes yawn { 0%,100% { transform: scale(.3); } 40%,70% { transform: scale(1.15); } }
 #fritzi .flame { animation: flame .35s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
 @keyframes flame { from { transform: scale(1, 1); } to { transform: scale(.8, 1.2); } }
+.wpose { display: none; }
+.gfritzi.watering .wpose { display: inline; }
+.gfritzi.watering .front { display: none; }
 .gfritzi.walk .leg { animation: leg .22s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 0; }
 .gpop { animation: gpop .6s ease-out; transform-box: fill-box; transform-origin: 50% 100%; }
 @keyframes gpop { 0% { transform: scale(.85); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }

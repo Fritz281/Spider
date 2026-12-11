@@ -422,8 +422,8 @@
     { id: 'bday', icon: '🎂', name: 'Geburtstagskind', desc: 'Am Geburtstag gewonnen' },
     { id: 'xmas', icon: '🎄', name: 'Weihnachtsspiel', desc: 'An Weihnachten gewonnen' },
     { id: 'fritzi', icon: '🐢', name: 'Fritzis Freundin', desc: 'Fritzi 10 Mal angetippt' },
-    { id: 'bloom', icon: '🌸', name: 'Erste Blüte', desc: 'Der erste Rhododendron blüht' },
-    { id: 'garden', icon: '🏡', name: 'Garten in voller Blüte', desc: 'Alle Rhododendren blühen' },
+    { id: 'bloom', icon: '🌸', name: 'Erste Blüte', desc: 'Die erste Pflanze im Garten blüht' },
+    { id: 'garden', icon: '🏡', name: 'Garten in voller Blüte', desc: 'Alle Rhododendren und Rosen blühen' },
     { id: 'korb', icon: '🏖️', name: 'Ab in den Strandkorb', desc: '30 Siege: Strandkorb im Garten' },
   ];
   function unlock(id, list) {
@@ -745,7 +745,7 @@
     }
     const acc = accessory();
     openModal(`<h2>Connies Garten</h2><div class="gwrap">${Garden.svg(w, { acc, target, growFrom: from })}<div class="gside">
-      <p><b>${w} ${w === 1 ? 'Sieg' : 'Siege'}</b><br>${gi.blooming} von ${gi.total} Rhododendren blühen<br><span style="color:#666;font-size:15px">${gi.next}</span></p>
+      <p><b>${w} ${w === 1 ? 'Sieg' : 'Siege'}</b><br>${gi.blooming} von ${gi.total} Pflanzen blühen<br><span style="color:#666;font-size:15px">${gi.next}</span></p>
       ${fromWin ? '<button class="btn primary" id="gNew">Neues Spiel</button>' : '<button class="btn primary" id="gBack">Zurück</button>'}</div></div>`, true);
     if (fromWin) $('#gNew').onclick = () => newGame(); else $('#gBack').onclick = openMenu;
     if (water && target != null) setTimeout(() => Garden.animate(modal, target, from != null ? to : null), 350);
