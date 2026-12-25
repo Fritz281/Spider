@@ -240,9 +240,15 @@
   }
 
   // ---------- Tipps ----------
-  const hintState = { key: '', idx: 0, list: [] };
+  const hintState = { key: '', idx: 0, list: [], plan: [] };
+  // Lage, wie sie am Bildschirm zu sehen ist: von verdeckten Karten nur die Anzahl
+  function visibleView() {
+    const hid = S.cols.map(p => p.filter(id => !S.up[id]).length);
+    return { hid, open: S.cols.map((p, i) => p.slice(hid[i]).map(id => SUIT[id] * 13 + rankOf(id))), done: S.done.length };
+  }
   function listMoves() {
     const out = [];
+    const v = visibleView();
     const empty = S.cols.findIndex(p => !p.length);
     for (let c = 0; c < 10; c++) {
       const p = S.cols[c];
@@ -251,8 +257,9 @@
       const under = k > 0 ? p[k - 1] : -1;
       const reveals = under >= 0 && !S.up[under];
       const linked = under >= 0 && S.up[under] && rankOf(under) === rankOf(head) + 1;
+      const bt = Core.bestDrop(v, c, k - v.hid[c]);
       for (let t = 0; t < 10; t++) {
-        if (t === c || !S.cols[t].length || !canDrop(head, t)) continue;
+        if (t !== bt) continue; // je Reihe nur das beste Ziel
         const top = S.cols[t][S.cols[t].length - 1];
         const same = SUIT[top] === SUIT[head];
         if (linked && !(same && SUIT[under] !== SUIT[head])) continue; // bringt nichts
@@ -266,19 +273,36 @@
     return out.sort((a, b) => b.score - a.score);
   }
 
+  // Tipps: zuerst der vorausgerechnete Zug, bei erneutem Tippen die übrigen Möglichkeiten
+  function hintList() {
+    const v = visibleView(), key = Core.viewKey(v);
+    let step = hintState.plan.find(p => p.from === key); // begonnenen Plan weiterverfolgen
+    if (!step) {
+      const deep = S.suits > 1;
+      hintState.plan = Core.plan(v, { stock: S.stock.length > 0, dealEmpty: settings.dealEmpty, width: deep ? 300 : 150, depth: deep ? 16 : 12 });
+      step = hintState.plan[0];
+    }
+    const list = listMoves();
+    const deal = S.stock.length ? [{ deal: true }] : [];
+    if (!step) return list.concat(deal);
+    if (step.deal) return deal.concat(list);
+    const m = { c: step.c, k: step.k + v.hid[step.c], t: step.t };
+    return [m].concat(list.filter(x => x.c !== m.c || x.k !== m.k || x.t !== m.t), deal);
+  }
+
   // zeigt einen Tipp; Rückgabe für Fritzis Sprechblase
   function hint() {
     if (busy || S.won) return 'hint';
     S.usedHint = true; save();
     const key = S.moves + ':' + hist.length;
-    if (hintState.key !== key) { hintState.key = key; hintState.idx = 0; hintState.list = listMoves(); }
+    if (hintState.key !== key) { hintState.key = key; hintState.idx = 0; hintState.list = hintList(); }
+    hintState.shown = null;
     const list = hintState.list;
-    const canDeal = S.stock.length > 0;
-    const total = list.length + (canDeal ? 1 : 0);
+    const total = list.length;
     if (!total) { toast('Keine sinnvollen Züge mehr. Mit „Zurück“ kannst du Züge rückgängig machen.'); return 'stuck'; }
     const i = hintState.idx++ % total;
-    if (i < list.length) {
-      const m = list[i];
+    if (!list[i].deal) {
+      const m = hintState.shown = list[i];
       flash(S.cols[m.c].slice(m.k), 'hint');
       const q = S.cols[m.t];
       if (q.length) flash([q[q.length - 1]], 'hint'); else flashEl(slots.tab[m.t]);
@@ -642,14 +666,11 @@
     return best;
   }
   function bestTarget(c, idx) {
-    const head = S.cols[c][idx];
-    let best = -1, bestScore = 0;
-    for (let t = 0; t < 10; t++) {
-      if (t === c || !S.cols[t].length || !canDrop(head, t)) continue;
-      const q = S.cols[t], top = q[q.length - 1];
-      const sc = SUIT[top] === SUIT[head] ? 3 : 2;
-      if (sc > bestScore) { bestScore = sc; best = t; }
-    }
+    // gerade angezeigter Tipp: markierte Karte geht genau dorthin, wo der Tipp hinzeigt
+    const h = hintState.shown;
+    if (h && hintState.key === S.moves + ':' + hist.length && h.c === c && h.k === idx) return h.t;
+    const v = visibleView();
+    let best = Core.bestDrop(v, c, idx - v.hid[c]);
     if (best < 0 && idx > 0) best = S.cols.findIndex(p => !p.length);
     return best;
   }
