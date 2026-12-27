@@ -220,3 +220,7 @@ body.land .sheet h2 { margin-bottom: 8px; }
 #install button { margin-top: 8px; border: 0; background: #157a4b; color: #fff; font: inherit; font-weight: 600; border-radius: 10px; padding: 8px 14px; }
 body.land #install { bottom: calc(14px + var(--sab)); left: calc(50% - 38px); }
 #probe { position: fixed; left: 0; top: 0; width: 1px; height: var(--sab); visibility: hidden; pointer-events: none; }
+
+.rate { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 8px 0 4px; }
+.rate button { border: 2px solid transparent; background: #e3e3df; color: #1c1c1c; font: inherit; font-size: 15px; padding: 9px 13px; border-radius: 12px; }
+.rate button.on { background: #fff; border-color: #157a4b; font-weight: 600; }

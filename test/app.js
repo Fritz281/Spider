@@ -112,7 +112,17 @@
     return a;
   }
 
+  /* Spielprotokoll, nur auf diesem Gerät: Grundlage, um zu schwere Spiele auszusortieren.
+     Ergebnis: g gewonnen, a abgebrochen, n neu begonnen. Bewertung: f festgefahren, l zu leicht, k keine Lust mehr. */
+  function logGame(result, rating) {
+    const d = now(), p2 = n => String(n).padStart(2, '0'), log = LS.get('sp.log', []);
+    log.push([`${d.getFullYear() % 100}${p2(d.getMonth() + 1)}${p2(d.getDate())}`, S.suits, S.seed, result, S.moves, S.elapsed,
+      S.hintCount || 0, S.undoCount || 0, S.done.length, S.stock.length / 10, rating || '-']);
+    LS.set('sp.log', log.slice(-200));
+  }
+
   function newGame(o = {}) {
+    if (S && S.counted && !S.won) logGame(o.seed != null ? 'n' : 'a', o.rating);
     const suits = o.suits || settings.suits;
     const seed = o.seed != null ? o.seed : pickSeed(suits);
     const perm = o.perm || randomPerm(suits);
@@ -305,7 +315,7 @@
   // zeigt einen Tipp; Rückgabe für Fritzis Sprechblase
   function hint() {
     if (busy || S.won) return 'hint';
-    S.usedHint = true; save();
+    S.usedHint = true; S.hintCount = (S.hintCount || 0) + 1; save();
     const key = S.moves + ':' + hist.length;
     if (hintState.key !== key) { hintState.key = key; hintState.idx = 0; hintState.list = hintList(); }
     hintState.shown = null;
@@ -394,6 +404,7 @@
   function win() {
     if (S.won) return;
     S.won = true;
+    logGame('g');
     $('#autoBtn').hidden = true;
     Fritzi.hideNow();
     const st = stats[S.suits], t = S.elapsed;
@@ -704,6 +715,31 @@
     $('#cNo').onclick = closeModal;
   }
 
+  // Beenden eines laufenden Spiels, mit freiwilliger Bewertung (erst ab 10 Zügen)
+  function endBox(title, text, okLabel, onOk) {
+    let rating = '';
+    confirmBox(title, text, okLabel, () => onOk(rating));
+    if (S.moves < 10) return;
+    const box = document.createElement('div');
+    box.innerHTML = `<p class="small">Wie war das Spiel? Antworten ist freiwillig.</p><div class="rate">${[['f', 'Festgefahren'], ['l', 'Zu leicht'], ['k', 'Keine Lust mehr']].map(([v, l]) => `<button data-r="${v}">${l}</button>`).join('')}</div>`;
+    modal.querySelector('.btn2').before(box);
+    box.querySelectorAll('button').forEach(b => { b.onclick = () => {
+      rating = rating === b.dataset.r ? '' : b.dataset.r;
+      box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.r === rating));
+    }; });
+  }
+
+  // Protokoll als Text weitergeben (Teilen-Menü des iPhones, sonst Zwischenablage)
+  function shareLog() {
+    const log = LS.get('sp.log', []);
+    if (!log.length) { toast('Noch keine beendeten Spiele aufgezeichnet'); return; }
+    const head = [1, 2, 4].map(n => `${n}F ${stats[n].won}/${stats[n].played}`).join(', ');
+    const text = `Solitär Auswertung (Version ${$('#ver').textContent})\nGewonnen/gespielt: ${head}\nDatum;Farben;Spiel;Ergebnis;Züge;Sekunden;Tipps;Zurück;Reihen;Stapel;Bewertung\n${log.map(l => l.join(';')).join('\n')}`;
+    const copy = () => navigator.clipboard.writeText(text).then(() => toast('Auswertung kopiert, jetzt in eine Nachricht einfügen'), () => toast('Teilen hat nicht geklappt'));
+    if (navigator.share) navigator.share({ text }).catch(e => { if (e.name !== 'AbortError') copy(); });
+    else copy();
+  }
+
   function seg(key, options) {
     return `<div class="seg" data-k="${key}">${options.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</div>`;
   }
@@ -731,6 +767,8 @@
         <span>Beste Zeit</span><span>${st.bestTime == null ? '–' : fmtTime(st.bestTime)}</span>
         <span>Wenigste Züge</span><span>${st.bestMoves == null ? '–' : st.bestMoves}</span>
       </div>
+      <button class="btn" id="mShare">Auswertung teilen</button>
+      <p class="note">Enthält nur Spieldaten: Züge, Zeit, Tipps und Bewertung</p>
       <button class="btn primary" id="mClose">Schließen</button>
       <div class="ver">Version <span id="ver">…</span> · <a href="#" id="mUpd" style="color:#157a4b">Nach Update suchen</a></div>`);
     const refresh = () => {
@@ -756,7 +794,8 @@
     refresh();
     $('#mGarden').onclick = () => openGarden(false);
     $('#mAch').onclick = openAchievements;
-    $('#mRestart').onclick = () => confirmBox('Neu beginnen?', 'Das gleiche Spiel wird von vorne gestartet.', 'Neu beginnen', () => newGame({ seed: S.seed, suits: S.suits, perm: S.perm }));
+    $('#mRestart').onclick = () => (S.counted && !S.won ? endBox : confirmBox)('Neu beginnen?', 'Das gleiche Spiel wird von vorne gestartet.', 'Neu beginnen', rating => newGame({ seed: S.seed, suits: S.suits, perm: S.perm, rating }));
+    $('#mShare').onclick = shareLog;
     $('#mClose').onclick = closeModal;
     $('#mUpd').onclick = e => { e.preventDefault(); checkForUpdate(); };
     getVersion().then(v => { const el = $('#ver'); if (el) el.textContent = v || 'Vorschau'; });
@@ -917,7 +956,7 @@
   const guard = fn => () => { Fritzi.activity(); fn(); };
   $('#btnNew').onclick = guard(() => {
     if (busy) return;
-    if (S.counted && !S.won) confirmBox('Neues Spiel?', 'Das laufende Spiel wird beendet.', 'Neues Spiel', () => newGame());
+    if (S.counted && !S.won) endBox('Neues Spiel?', 'Das laufende Spiel wird beendet.', 'Neues Spiel', rating => newGame({ rating }));
     else newGame();
   });
   $('#btnUndo').onclick = guard(undo);
