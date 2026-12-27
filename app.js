@@ -799,19 +799,77 @@
     if (!settings.seasons) { FX.Season.stop(); return; }
     FX.Season.start(s === 'winter' ? 'snow' : s);
   }
+  /* Begrüßungssprüche. d = { h: Stunde, wd: 0 Sonntag bis 6 Samstag, m: Monat 1 bis 12 }.
+     Es kommt immer der passende Spruch, der am längsten nicht dran war. Neue Sprüche einfach als Zeile ergänzen (id eindeutig). */
+  const between = (h, a, b) => h >= a && h < b;
+  const warm = d => d.m >= 4 && d.m <= 10; // Fritzi ist draußen im Garten
+  const GREET = [
+    // persönlich
+    { id: 'tee', when: d => between(d.h, 5, 12), text: 'Der Tee zieht noch? Passt genau für eine Runde.' },
+    { id: 'montag', when: d => d.wd === 1 && between(d.h, 5, 14), text: 'Montag. Mach es wie Fritzi: langsam anfangen.' },
+    { id: 'fa-fritzi', when: d => between(d.wd, 1, 5) && between(d.h, 18, 22), text: d => `Feierabend! Fritzi war heute auch fleißig: einmal quer durch${warm(d) ? ' den Garten' : 's Zimmer'}.` },
+    { id: 'freitag', when: d => d.wd === 5 && between(d.h, 18, 22), text: 'Wochenende! Fritzi wartet seit Montag darauf.' },
+    { id: 'samstag', when: d => d.wd === 6 && between(d.h, 8, 22), text: 'Wochenende! Fritzi merkt keinen Unterschied, feiert aber mit.' },
+    { id: 'sonntag', when: d => d.wd === 0 && between(d.h, 13, 18), text: 'Kommen Rasmus und Hanne heute? Eine Runde schaffst du vorher noch.' },
+    { id: 'winter', when: d => !warm(d) && between(d.h, 9, 16), text: 'Scheint die Sonne ins Zimmer? Dann ist Fritzi gleich wach.' },
+    { id: 'ausbruch', when: d => warm(d) && between(d.h, 8, 20), text: 'Fritzi plant den nächsten Ausbruch. Behalt den Zaun im Auge.' },
+    { id: 'runden', when: d => warm(d) && between(d.h, 8, 20), text: 'Von wegen langsam: Fritzi dreht im Garten schon wieder Runden.' },
+    { id: 'brav', when: d => warm(d) && between(d.h, 8, 20), text: 'Hier in der App sitzt Fritzi brav. Im Garten würd ich mal nachgucken.' },
+    // allgemein
+    { id: 'schlaf', when: d => between(d.h, 5, 10), text: 'Gut geschlafen?' },
+    { id: 'wach', when: d => between(d.h, 5, 10), text: 'Fritzi ist auch schon wach. Fast.' },
+    { id: 'schoen', when: d => between(d.h, 10, 12), text: 'Schön, dass du da bist.' },
+    { id: 'klein', when: d => between(d.h, 10, 12), text: 'Zeit für eine kleine Runde?' },
+    { id: 'verdauen', when: d => between(d.h, 12, 14), text: 'Eine Runde zum Verdauen?' },
+    { id: 'mittag', when: d => between(d.h, 12, 14), text: 'Kleine Mittagspause?' },
+    { id: 'teezeit', when: d => between(d.h, 14, 18), text: 'Zeit für ein Tässchen Tee?' },
+    { id: 'nachmittag', when: d => between(d.h, 14, 18), text: 'Nachmittagsrunde?' },
+    { id: 'wartet', when: d => between(d.h, 14, 18), text: 'Fritzi wartet schon.' },
+    { id: 'feierabend', when: d => between(d.wd, 1, 5) && between(d.h, 18, 22), text: 'Feierabendrunde?' },
+    { id: 'abend', when: d => between(d.h, 18, 22), text: 'Gemütlich eine Runde zum Abend?' },
+    { id: 'bett', when: d => d.h >= 22 || d.h < 5, text: 'Eine Runde noch, dann ab ins Bett.' },
+    { id: 'nacht', when: d => d.h >= 22 || d.h < 5, text: 'Fritzi schläft schon fast.' },
+  ];
+  function pickGreet(d) {
+    const seen = LS.get('sp.greets', {}), c = GREET.filter(g => g.when(d)), at = g => seen[g.id] || 0;
+    const oldest = Math.min(...c.map(at)), pool = c.filter(g => at(g) === oldest), g = pool[rnd(pool.length)];
+    seen[g.id] = Math.max(0, ...Object.values(seen)) + 1;
+    LS.set('sp.greets', seen);
+    return typeof g.text === 'function' ? g.text(d) : g.text;
+  }
+  // Bezug auf ihr Spiel oder den Geburtstag, höchstens einmal am Tag
+  function dailyGreet(d) {
+    const today = d.toDateString(), last = LS.get('sp.lastSeen', 0);
+    LS.set('sp.lastSeen', d.getTime());
+    if (LS.get('sp.greetDay', '') === today) return null;
+    LS.set('sp.greetDay', today);
+    const day0 = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const left = Math.round((new Date(d.getFullYear(), 2, 18) - day0) / 864e5);
+    if (left === 1) return 'Morgen hast du Geburtstag! Fritzi bestellt schon Erdbeeren.';
+    if ([10, 5, 3].includes(left)) return `Noch ${left} Tage bis zu deinem Geburtstag. Fritzi bestellt schon Erdbeeren.`;
+    if (last && d - last > 4 * 864e5) return 'Lange nicht gesehen! Fritzi hat dir den Platz freigehalten.';
+    const n = stats.day === new Date(d - 864e5).toISOString().slice(0, 10) ? stats.dayWins : 0;
+    if (n >= 2) return `Gestern ${['zwei', 'drei', 'vier', 'fünf', 'sechs'][n - 2] || n + '-'}mal gewonnen! Die Karten haben Respekt.`;
+    return null;
+  }
   function greetingText() {
-    const d = now(), h = d.getHours(), m = d.getMonth() + 1, day = d.getDate();
-    const p = a => a[rnd(a.length)];
+    const d = now(), h = d.getHours(), m = d.getMonth() + 1, day = d.getDate(), wd = d.getDay();
+    const own = dailyGreet(d);
     if (m === 3 && day === 18) return ['Alles Gute zum Geburtstag, Connie! 🎂', 'Fritzi hat sich extra schick gemacht.'];
     if (m === 12 && day >= 24 && day <= 26) return ['Frohe Weihnachten, Connie! 🎄', 'Fritzi wünscht dir schöne Feiertage.'];
     if (m === 12 && day === 31) return ['Guten Rutsch, Connie! 🎆', 'Noch eine Runde vor Mitternacht?'];
     if (m === 1 && day === 1) return ['Frohes neues Jahr, Connie! 🍀', 'Auf ein Jahr voller Siege.'];
-    if (h >= 5 && h < 10) return [p(['Moin, Connie! ☕', 'Guten Morgen, Connie! ☕']), p(['Erst mal Kaffee, dann Karten?', 'Gut geschlafen?', 'Fritzi ist auch schon wach. Fast.'])];
-    if (h >= 10 && h < 12) return ['Moin, Connie!', p(['Schön, dass du da bist.', 'Zeit für eine kleine Runde?'])];
-    if (h >= 12 && h < 14) return ['Mahlzeit, Connie!', p(['Eine Runde zum Verdauen?', 'Kleine Mittagspause?'])];
-    if (h >= 14 && h < 18) return ['Moin, Connie! 🫖', p(['Zeit für ein Tässchen Tee?', 'Nachmittagsrunde?', 'Fritzi wartet schon.'])];
-    if (h >= 18 && h < 22) return ['Guten Abend, Connie! 🌅', p(['Feierabendrunde?', 'Gemütlich eine Runde zum Abend?'])];
-    return ['Noch wach, Connie? 🌙', p(['Eine Runde noch, dann ab ins Bett.', 'Fritzi schläft schon fast.'])];
+    const text = own || pickGreet({ h, wd, m });
+    let title = 'Noch wach, Connie? 🌙';
+    if (h >= 5 && h < 10) title = ['Moin, Connie! ☕', 'Guten Morgen, Connie! ☕'][rnd(2)];
+    else if (h >= 10 && h < 12) title = 'Moin, Connie!';
+    else if (h >= 12 && h < 14) title = 'Mahlzeit, Connie!';
+    else if (h >= 14 && h < 18) title = 'Moin, Connie! 🫖';
+    else if (h >= 18 && h < 22) title = 'Guten Abend, Connie! 🌅';
+    // Wochenende: Freitag ab 18 Uhr bis Sonntag 18 Uhr
+    const weekend = (wd === 5 && between(h, 18, 22)) || (wd === 6 && between(h, 10, 22)) || (wd === 0 && between(h, 10, 18));
+    if (weekend && !text.startsWith('Wochenende')) title = 'Schönes Wochenende, Connie!';
+    return [title, text];
   }
   let greetT;
   function greet() {
@@ -824,7 +882,7 @@
     g.hidden = false;
     requestAnimationFrame(() => requestAnimationFrame(() => g.classList.add('show')));
     clearTimeout(greetT);
-    greetT = setTimeout(hideGreet, 4500);
+    greetT = setTimeout(hideGreet, Math.max(4500, 2500 + s.length * 60)); // längere Sprüche bleiben länger stehen
     if (seasonNow() === 'birthday') setTimeout(() => FX.confetti(4000), 400);
   }
   function hideGreet() { const g = $('#greet'); g.classList.remove('show'); setTimeout(() => { g.hidden = true; }, 500); }
@@ -864,7 +922,7 @@
   }, 1000);
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { save(); hiddenAt = Date.now(); }
+    if (document.visibilityState === 'hidden') { save(); hiddenAt = Date.now(); LS.set('sp.lastSeen', now().getTime()); }
     else {
       if (swReg) swReg.update().catch(() => {});
       if (hiddenAt && Date.now() - hiddenAt > 20 * 60000) { greet(); startSeason(); Fritzi.setAccessory(accessory()); Fritzi.setCake(seasonNow() === 'birthday'); }
@@ -957,5 +1015,5 @@
   }
 
   // Für automatische Tests
-  window.__sp = { get S() { return S; }, move, dealRow, newGame, listMoves, planFinish, autoFinish, hint, win, canDrop, runStart, get busy() { return busy; }, stats: () => stats, ach: () => ach, layout };
+  window.__sp = { get S() { return S; }, move, dealRow, newGame, listMoves, planFinish, autoFinish, hint, win, canDrop, runStart, greetingText, get busy() { return busy; }, stats: () => stats, ach: () => ach, layout };
 })();
