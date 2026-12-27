@@ -115,6 +115,8 @@ body.land #autoBtn { bottom: calc(16px + var(--sab)); left: calc(50% - 39px); }
   transition: transform .5s cubic-bezier(.2,1.2,.4,1);
 }
 #greet.show { transform: translate(-50%, 0); }
+#greet.low { width: max-content; opacity: 0; transform: translate(-50%, 12px); transition: transform .4s, opacity .4s; }
+#greet.low.show { opacity: 1; transform: translate(-50%, 0); }
 #greet[hidden] { display: none; }
 #greet svg { width: 46px; height: 34px; flex: none; }
 #greet b { display: block; font-size: 18px; }

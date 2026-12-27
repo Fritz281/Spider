@@ -866,6 +866,9 @@
     { id: 'ausbruch', when: d => warm(d) && between(d.h, 8, 20), text: 'Fritzi plant den nächsten Ausbruch. Behalt den Zaun im Auge.' },
     { id: 'runden', when: d => warm(d) && between(d.h, 8, 20), text: 'Von wegen langsam: Fritzi dreht im Garten schon wieder Runden.' },
     { id: 'brav', when: d => warm(d) && between(d.h, 8, 20), text: 'Hier in der App sitzt Fritzi brav. Im Garten würd ich mal nachgucken.' },
+    { id: 'baerbel', when: d => warm(d) && between(d.h, 8, 20), text: 'Fritzi nicht im Garten? Dann ist er bei Bärbel.' },
+    { id: 'zaehlen', when: d => warm(d) && between(d.h, 8, 20), text: 'Zähl mal die Schildkröten im Garten. Es müsste eine sein.' },
+    { id: 'vernuenftig', when: d => d.h >= 22 || d.h < 5, text: 'Fritzi schläft seit Stunden. Einer von euch muss ja vernünftig sein.' },
     // allgemein
     { id: 'schlaf', when: d => between(d.h, 5, 10), text: 'Gut geschlafen?' },
     { id: 'wach', when: d => between(d.h, 5, 10), text: 'Fritzi ist auch schon wach. Fast.' },
@@ -881,11 +884,30 @@
     { id: 'bett', when: d => d.h >= 22 || d.h < 5, text: 'Eine Runde noch, dann ab ins Bett.' },
     { id: 'nacht', when: d => d.h >= 22 || d.h < 5, text: 'Fritzi schläft schon fast.' },
   ];
-  function pickGreet(d) {
-    const seen = LS.get('sp.greets', {}), c = GREET.filter(g => g.when(d)), at = g => seen[g.id] || 0;
+  // Fun Facts, geprüft im Dezember 2026. Kommen bei jedem vierten Öffnen statt einer Begrüßung.
+  const FACTS = [
+    { id: 'bertie', text: 'Eine Schildkröte namens Bertie hält den Tempo-Rekord: 5,48 Meter in 19,59 Sekunden.' },
+    { id: 'umweg', text: 'Schildkröten gucken sich Umwege bei anderen ab. Zwei von vier reichte einmal Zusehen.' },
+    { id: 'gaehnen', text: 'Gähnen steckt Schildkröten nicht an. Für diese Erkenntnis gab es einen Spaß-Nobelpreis.' },
+    { id: 'panzer', text: 'Krault man den Panzer, merkt die Schildkröte das.' },
+    { id: 'wattwurm', text: 'Rund 25 Kilo Sand verputzt ein einziger Wattwurm im Jahr.' },
+    { id: 'england', text: 'Vor 10.000 Jahren kam man von Deutschland trockenen Fußes nach England.' },
+    { id: 'strandkorb', text: 'Strandkörbe verraten das Meer: Nordsee kantig, Ostsee rundlich.' },
+    { id: 'seehund', text: 'Im Sprint schafft ein Seehund 35 km/h.' },
+    { id: 'zugvoegel', text: 'Das Wattenmeer ist eine Raststätte für zehn bis zwölf Millionen Zugvögel im Jahr.' },
+    { id: 'erbsen', text: 'Lakritz ist mit Erbsen verwandt: Süßholz zählt zu den Hülsenfrüchten.' },
+    { id: 'aequator', text: 'Deutschland hat einen Lakritz-Äquator, ungefähr am Main. Nördlich davon ist Lakritz viel beliebter.' },
+    { id: 'atome', text: '52 Karten lassen sich öfter verschieden mischen, als die Erde Atome hat.' },
+    { id: 'mischen', text: 'Siebenmal gut mischen genügt, dann ist ein Kartenspiel durcheinander.' },
+    { id: 'maus', text: 'Solitär kam 1990 auf den Computer, damit die Leute die Maus üben.' },
+    { id: 'cheftaste', text: 'Das erste Windows-Solitär hatte eine Chef-Taste: Ein Druck, und eine falsche Tabelle verdeckte das Spiel.' },
+  ];
+  const pickGreet = d => pickOldest('sp.greets', GREET.filter(g => g.when(d)), d);
+  function pickOldest(key, c, d) {
+    const seen = LS.get(key, {}), at = g => seen[g.id] || 0;
     const oldest = Math.min(...c.map(at)), pool = c.filter(g => at(g) === oldest), g = pool[rnd(pool.length)];
     seen[g.id] = Math.max(0, ...Object.values(seen)) + 1;
-    LS.set('sp.greets', seen);
+    LS.set(key, seen);
     return typeof g.text === 'function' ? g.text(d) : g.text;
   }
   // Bezug auf ihr Spiel oder den Geburtstag, höchstens einmal am Tag
@@ -900,16 +922,17 @@
     if ([10, 5, 3].includes(left)) return `Noch ${left} Tage bis zu deinem Geburtstag. Fritzi bestellt schon Erdbeeren.`;
     if (last && d - last > 4 * 864e5) return 'Lange nicht gesehen! Fritzi hat dir den Platz freigehalten.';
     const n = stats.day === new Date(d - 864e5).toISOString().slice(0, 10) ? stats.dayWins : 0;
-    if (n >= 2) return `Gestern ${['zwei', 'drei', 'vier', 'fünf', 'sechs'][n - 2] || n + '-'}mal gewonnen! Die Karten haben Respekt.`;
+    if (n >= 2) return `Gestern ${['zwei', 'drei', 'vier', 'fünf', 'sechs'][n - 2] || n + '-'}mal gewonnen! ${rnd(2) ? 'Die Karten haben Respekt.' : 'Fritzi will seinen Anteil in Erdbeeren.'}`;
     return null;
   }
-  function greetingText() {
+  function greetingText(fact) {
     const d = now(), h = d.getHours(), m = d.getMonth() + 1, day = d.getDate(), wd = d.getDay();
     const own = dailyGreet(d);
     if (m === 3 && day === 18) return ['Alles Gute zum Geburtstag, Connie! 🎂', 'Fritzi hat sich extra schick gemacht.'];
     if (m === 12 && day >= 24 && day <= 26) return ['Frohe Weihnachten, Connie! 🎄', 'Fritzi wünscht dir schöne Feiertage.'];
     if (m === 12 && day === 31) return ['Guten Rutsch, Connie! 🎆', 'Noch eine Runde vor Mitternacht?'];
     if (m === 1 && day === 1) return ['Frohes neues Jahr, Connie! 🍀', 'Auf ein Jahr voller Siege.'];
+    if (fact && !own) return ['Fun Fact 💡', pickOldest('sp.facts', FACTS), true];
     const text = own || pickGreet({ h, wd, m });
     let title = 'Noch wach, Connie? 🌙';
     if (h >= 5 && h < 10) title = ['Moin, Connie! ☕', 'Guten Morgen, Connie! ☕'][rnd(2)];
@@ -922,28 +945,52 @@
     if (weekend && !text.startsWith('Wochenende')) title = 'Schönes Wochenende, Connie!';
     return [title, text];
   }
-  let greetT;
+  let greetT, greetAt = 0;
   function greet() {
-    const [t, s] = greetingText();
+    const opens = LS.get('sp.opens', 0) + 1; // Öffnungen seit dem letzten Fun Fact
+    const [t, s, isFact] = greetingText(opens >= 4);
+    LS.set('sp.opens', isFact ? 0 : opens);
     const g = $('#greet');
     const head = Fritzi.svg.replace('<svg viewBox="0 0 110 80"', '<svg viewBox="76 0 40 48"');
     g.innerHTML = `${head}<div><b>${t}</b><small>${s}</small></div>`;
     g.querySelectorAll('[data-acc]').forEach(a => { a.style.display = a.dataset.acc === accessory() ? '' : 'none'; });
     g.querySelectorAll('.eye-closed').forEach(e => { e.style.display = 'none'; });
     g.hidden = false;
+    greetAt = Date.now();
+    placeGreet();
     requestAnimationFrame(() => requestAnimationFrame(() => g.classList.add('show')));
-    clearTimeout(greetT);
-    greetT = setTimeout(hideGreet, Math.max(4500, 2500 + s.length * 60)); // längere Sprüche bleiben länger stehen
     if (seasonNow() === 'birthday') setTimeout(() => FX.confetti(4000), 400);
   }
-  function hideGreet() { const g = $('#greet'); g.classList.remove('show'); setTimeout(() => { g.hidden = true; }, 500); }
-  $('#greet').addEventListener('pointerdown', hideGreet);
+  // Im freien Feld unter den Karten bleibt der Spruch bis zur ersten Berührung stehen.
+  // Ohne Platz (oder am Geburtstag, da kommt Fritzi mit Kuchen) erscheint er oben und geht von selbst wieder.
+  function placeGreet() {
+    const g = $('#greet'), r = board.getBoundingClientRect(), x0 = r.left + M.colX(0), x1 = r.left + M.colX(9) + M.cw;
+    clearTimeout(greetT);
+    g.classList.add('low');
+    g.style.left = (x0 + x1) / 2 + 'px'; g.style.maxWidth = Math.min(560, (x1 - x0) * 0.94) + 'px';
+    const half = g.offsetWidth / 2, mid = (x0 + x1) / 2 - r.left, btn = $('#autoBtn');
+    const cards = M.colBottom.filter((y, c) => M.colX(c) < mid + half + 6 && M.colX(c) + M.cw > mid - half - 6);
+    const top = r.top + Math.max(...cards) + 16, end = btn.hidden ? r.bottom - 8 : btn.getBoundingClientRect().top - 8;
+    if (seasonNow() !== 'birthday' && top + g.offsetHeight <= end) { g.style.top = top + 'px'; return; }
+    g.classList.remove('low');
+    g.style.left = g.style.top = g.style.maxWidth = '';
+    greetT = setTimeout(hideGreet, Math.max(4500, 2500 + g.querySelector('small').textContent.length * 60)); // längere Sprüche bleiben länger stehen
+  }
+  function hideGreet() { greetAt = 0; const g = $('#greet'); g.classList.remove('show'); setTimeout(() => { g.hidden = true; }, 500); }
+  // Berührung auf dem Spruch schließt ihn sofort, jede andere spielt normal weiter und schließt ihn frühestens nach 2,5 Sekunden
+  $('#greet').addEventListener('pointerdown', () => { clearTimeout(greetT); hideGreet(); });
+  document.addEventListener('pointerdown', e => {
+    if (!greetAt || e.target.closest('#greet')) return;
+    clearTimeout(greetT);
+    greetT = setTimeout(hideGreet, Math.max(0, 2500 - (Date.now() - greetAt)));
+    greetAt = 0;
+  }, true);
 
   Fritzi.init({
     enabled: () => !!settings.fritzi,
     isNight: () => { const h = now().getHours(); return h >= 23 || h < 5; },
     enterAfter: () => (settings.fritziDelay || 30) * 1000,
-    canAppear: () => !!S && modal.hidden && !S.won && !busy && !drag,
+    canAppear: () => !!S && modal.hidden && !S.won && !busy && !drag && !greetAt, // wartet, solange der Spruch steht
     bottom: () => Math.max(4, innerHeight - board.getBoundingClientRect().bottom + 4),
     onTap: () => {
       stats.fritziTaps++; saveStats();
@@ -981,7 +1028,7 @@
   });
   window.addEventListener('pagehide', save);
   let resizeT;
-  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { layout(true); FX.Season.resize(); }, 80); });
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { layout(true); FX.Season.resize(); if (greetAt) placeGreet(); }, 80); });
   document.addEventListener('touchmove', e => { if (!e.target.closest('.sheet')) e.preventDefault(); }, { passive: false });
   // Zoomen verhindern (Safari ignoriert user-scalable=no)
   ['gesturestart', 'gesturechange', 'dblclick'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));

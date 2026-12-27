@@ -2,7 +2,7 @@
  * Service Worker: macht die App offline-fähig und spielt Updates ein.
  * UPDATE VERÖFFENTLICHEN: Dateien ändern, hier VERSION erhöhen, alles hochladen.
  */
-const VERSION = '2.7.0';
+const VERSION = '2.8.0';
 // Testversion im Ordner /test/ hat einen eigenen Offline-Speicher
 const TEST = /\/test\//.test(self.location.pathname);
 const PREFIX = TEST ? 'spidertest-' : 'spider-';
