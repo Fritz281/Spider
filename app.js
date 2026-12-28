@@ -18,10 +18,22 @@
     return isNaN(d) ? new Date() : d;
   };
 
+  // ---------- Testversion (Ordner /test/): eigener Speicher, damit Spielstände der echten App unberührt bleiben ----------
+  const TEST = /\/test\//.test(location.pathname), NS = TEST ? 'test.' : '';
+  if (TEST) {
+    document.title = 'Solitär Test';
+    document.querySelector('meta[name=apple-mobile-web-app-title]').setAttribute('content', 'Solitär Test');
+    document.querySelector('link[rel=manifest]').remove(); // sonst hieße das Icon wie die echte App
+    const b = document.createElement('div');
+    b.id = 'testBadge'; b.textContent = 'TEST';
+    b.style.cssText = 'position:fixed;left:calc(8px + env(safe-area-inset-left,0px));bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:700;padding:3px 9px;border-radius:8px;background:#ffd84a;color:#2a2100;font-weight:700;font-size:13px;pointer-events:none';
+    document.body.appendChild(b);
+  }
+
   // ---------- Speicher ----------
   const LS = {
-    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* voll */ } },
+    get(k, d) { try { const v = localStorage.getItem(NS + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(NS + k, JSON.stringify(v)); } catch (e) { /* voll */ } },
   };
   const DEFAULTS = { suits: 1, labels: 'en', bg: 'green', back: 'blue', fritzi: true, fritziDelay: 30, seasons: true, dealEmpty: false };
   let settings = Object.assign({}, DEFAULTS, LS.get('sp.settings', {}));
@@ -100,7 +112,17 @@
     return a;
   }
 
+  /* Spielprotokoll, nur auf diesem Gerät: Grundlage, um zu schwere Spiele auszusortieren.
+     Ergebnis: g gewonnen, a abgebrochen, n neu begonnen. Bewertung: f festgefahren, l zu leicht, k keine Lust mehr. */
+  function logGame(result, rating) {
+    const d = now(), p2 = n => String(n).padStart(2, '0'), log = LS.get('sp.log', []);
+    log.push([`${d.getFullYear() % 100}${p2(d.getMonth() + 1)}${p2(d.getDate())}`, S.suits, S.seed, result, S.moves, S.elapsed,
+      S.hintCount || 0, S.undoCount || 0, S.done.length, S.stock.length / 10, rating || '-']);
+    LS.set('sp.log', log.slice(-200));
+  }
+
   function newGame(o = {}) {
+    if (S && S.counted && !S.won) logGame(o.seed != null ? 'n' : 'a', o.rating);
     const suits = o.suits || settings.suits;
     const seed = o.seed != null ? o.seed : pickSeed(suits);
     const perm = o.perm || randomPerm(suits);
@@ -293,7 +315,7 @@
   // zeigt einen Tipp; Rückgabe für Fritzis Sprechblase
   function hint() {
     if (busy || S.won) return 'hint';
-    S.usedHint = true; save();
+    S.usedHint = true; S.hintCount = (S.hintCount || 0) + 1; save();
     const key = S.moves + ':' + hist.length;
     if (hintState.key !== key) { hintState.key = key; hintState.idx = 0; hintState.list = hintList(); }
     hintState.shown = null;
@@ -382,6 +404,7 @@
   function win() {
     if (S.won) return;
     S.won = true;
+    logGame('g');
     $('#autoBtn').hidden = true;
     Fritzi.hideNow();
     const st = stats[S.suits], t = S.elapsed;
@@ -692,6 +715,31 @@
     $('#cNo').onclick = closeModal;
   }
 
+  // Beenden eines laufenden Spiels, mit freiwilliger Bewertung (erst ab 10 Zügen)
+  function endBox(title, text, okLabel, onOk) {
+    let rating = '';
+    confirmBox(title, text, okLabel, () => onOk(rating));
+    if (S.moves < 10) return;
+    const box = document.createElement('div');
+    box.innerHTML = `<p class="small">Wie war das Spiel? Antworten ist freiwillig.</p><div class="rate">${[['f', 'Festgefahren'], ['l', 'Zu leicht'], ['k', 'Keine Lust mehr']].map(([v, l]) => `<button data-r="${v}">${l}</button>`).join('')}</div>`;
+    modal.querySelector('.btn2').before(box);
+    box.querySelectorAll('button').forEach(b => { b.onclick = () => {
+      rating = rating === b.dataset.r ? '' : b.dataset.r;
+      box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.r === rating));
+    }; });
+  }
+
+  // Protokoll als Text weitergeben (Teilen-Menü des iPhones, sonst Zwischenablage)
+  function shareLog() {
+    const log = LS.get('sp.log', []);
+    if (!log.length) { toast('Noch keine beendeten Spiele aufgezeichnet'); return; }
+    const head = [1, 2, 4].map(n => `${n}F ${stats[n].won}/${stats[n].played}`).join(', ');
+    const text = `Solitär Auswertung (Version ${$('#ver').textContent})\nGewonnen/gespielt: ${head}\nDatum;Farben;Spiel;Ergebnis;Züge;Sekunden;Tipps;Zurück;Reihen;Stapel;Bewertung\n${log.map(l => l.join(';')).join('\n')}`;
+    const copy = () => navigator.clipboard.writeText(text).then(() => toast('Auswertung kopiert, jetzt in eine Nachricht einfügen'), () => toast('Teilen hat nicht geklappt'));
+    if (navigator.share) navigator.share({ text }).catch(e => { if (e.name !== 'AbortError') copy(); });
+    else copy();
+  }
+
   function seg(key, options) {
     return `<div class="seg" data-k="${key}">${options.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</div>`;
   }
@@ -719,6 +767,8 @@
         <span>Beste Zeit</span><span>${st.bestTime == null ? '–' : fmtTime(st.bestTime)}</span>
         <span>Wenigste Züge</span><span>${st.bestMoves == null ? '–' : st.bestMoves}</span>
       </div>
+      <button class="btn" id="mShare">Auswertung teilen</button>
+      <p class="note">Enthält nur Spieldaten: Züge, Zeit, Tipps und Bewertung</p>
       <button class="btn primary" id="mClose">Schließen</button>
       <div class="ver">Version <span id="ver">…</span> · <a href="#" id="mUpd" style="color:#157a4b">Nach Update suchen</a></div>`);
     const refresh = () => {
@@ -744,7 +794,8 @@
     refresh();
     $('#mGarden').onclick = () => openGarden(false);
     $('#mAch').onclick = openAchievements;
-    $('#mRestart').onclick = () => confirmBox('Neu beginnen?', 'Das gleiche Spiel wird von vorne gestartet.', 'Neu beginnen', () => newGame({ seed: S.seed, suits: S.suits, perm: S.perm }));
+    $('#mRestart').onclick = () => (S.counted && !S.won ? endBox : confirmBox)('Neu beginnen?', 'Das gleiche Spiel wird von vorne gestartet.', 'Neu beginnen', rating => newGame({ seed: S.seed, suits: S.suits, perm: S.perm, rating }));
+    $('#mShare').onclick = shareLog;
     $('#mClose').onclick = closeModal;
     $('#mUpd').onclick = e => { e.preventDefault(); checkForUpdate(); };
     getVersion().then(v => { const el = $('#ver'); if (el) el.textContent = v || 'Vorschau'; });
@@ -815,6 +866,9 @@
     { id: 'ausbruch', when: d => warm(d) && between(d.h, 8, 20), text: 'Fritzi plant den nächsten Ausbruch. Behalt den Zaun im Auge.' },
     { id: 'runden', when: d => warm(d) && between(d.h, 8, 20), text: 'Von wegen langsam: Fritzi dreht im Garten schon wieder Runden.' },
     { id: 'brav', when: d => warm(d) && between(d.h, 8, 20), text: 'Hier in der App sitzt Fritzi brav. Im Garten würd ich mal nachgucken.' },
+    { id: 'baerbel', when: d => warm(d) && between(d.h, 8, 20), text: 'Fritzi nicht im Garten? Dann ist er bei Bärbel.' },
+    { id: 'zaehlen', when: d => warm(d) && between(d.h, 8, 20), text: 'Zähl mal die Schildkröten im Garten. Es müsste eine sein.' },
+    { id: 'vernuenftig', when: d => d.h >= 22 || d.h < 5, text: 'Fritzi schläft seit Stunden. Einer von euch muss ja vernünftig sein.' },
     // allgemein
     { id: 'schlaf', when: d => between(d.h, 5, 10), text: 'Gut geschlafen?' },
     { id: 'wach', when: d => between(d.h, 5, 10), text: 'Fritzi ist auch schon wach. Fast.' },
@@ -830,11 +884,38 @@
     { id: 'bett', when: d => d.h >= 22 || d.h < 5, text: 'Eine Runde noch, dann ab ins Bett.' },
     { id: 'nacht', when: d => d.h >= 22 || d.h < 5, text: 'Fritzi schläft schon fast.' },
   ];
-  function pickGreet(d) {
-    const seen = LS.get('sp.greets', {}), c = GREET.filter(g => g.when(d)), at = g => seen[g.id] || 0;
-    const oldest = Math.min(...c.map(at)), pool = c.filter(g => at(g) === oldest), g = pool[rnd(pool.length)];
+  // Fun Facts, geprüft im Dezember 2026. Kommen bei jedem vierten Öffnen statt einer Begrüßung.
+  const FACTS = [
+    { id: 'bertie', text: 'Eine Schildkröte namens Bertie hält den Tempo-Rekord: 5,48 Meter in 19,59 Sekunden.' },
+    { id: 'gaehnen', text: 'Gähnen steckt Schildkröten nicht an. Für diese Erkenntnis gab es einen Spaß-Nobelpreis.' },
+    { id: 'panzer', text: 'Krault man den Panzer, merkt die Schildkröte das.' },
+    { id: 'wattwurm', text: 'Rund 25 Kilo Sand verputzt ein einziger Wattwurm im Jahr.' },
+    { id: 'england', text: 'Vor 10.000 Jahren kam man von Deutschland trockenen Fußes nach England.' },
+    { id: 'strandkorb', text: 'Strandkörbe verraten das Meer: Nordsee kantig, Ostsee rundlich.' },
+    { id: 'seehund', text: 'Im Sprint schafft ein Seehund 35 km/h.' },
+    { id: 'zugvoegel', text: 'Das Wattenmeer ist eine Raststätte für zehn bis zwölf Millionen Zugvögel im Jahr.' },
+    { id: 'erbsen', text: 'Lakritz ist mit Erbsen verwandt: Süßholz zählt zu den Hülsenfrüchten.' },
+    { id: 'aequator', text: 'Deutschland hat einen Lakritz-Äquator, ungefähr am Main. Nördlich davon ist Lakritz viel beliebter.' },
+    { id: 'atome', text: '52 Karten lassen sich öfter verschieden mischen, als die Erde Atome hat.' },
+    { id: 'mischen', text: 'Siebenmal gut mischen genügt, dann ist ein Kartenspiel durcheinander.' },
+    { id: 'maus', text: 'Solitär kam 1990 auf den Computer, damit die Leute die Maus üben.' },
+    { id: 'cheftaste', text: 'Das erste Windows-Solitär hatte eine Chef-Taste: Ein Druck, und eine falsche Tabelle verdeckte das Spiel.' },
+  ];
+  const pickGreet = d => pickOldest('sp.greets', GREET.filter(g => g.when(d)), d);
+  const shownToday = () => { const t = LS.get('sp.today', {}); return t.day === now().toDateString() ? t.ids : []; };
+  // Heute schon alle passenden Sprüche gezeigt? Dann lieber ein neuer Fun Fact als eine Wiederholung.
+  function greetsUsedUp() {
+    const d = now(), ids = shownToday(), left = list => list.some(g => !ids.includes(g.id));
+    return !left(GREET.filter(g => g.when({ h: d.getHours(), wd: d.getDay(), m: d.getMonth() + 1 }))) && left(FACTS);
+  }
+  function pickOldest(key, c, d) {
+    const seen = LS.get(key, {}), at = g => seen[g.id] || 0;
+    // erst alle noch nie gezeigten, danach zufällig aus der länger nicht gezeigten Hälfte, damit keine feste Reihenfolge entsteht
+    const fresh = c.filter(g => !at(g)), old = [...c].sort((a, b) => at(a) - at(b)).slice(0, Math.min(5, Math.ceil(c.length / 2)));
+    const pool = fresh.length ? fresh : old, g = pool[rnd(pool.length)];
     seen[g.id] = Math.max(0, ...Object.values(seen)) + 1;
-    LS.set('sp.greets', seen);
+    LS.set(key, seen);
+    LS.set('sp.today', { day: now().toDateString(), ids: [...shownToday(), g.id] });
     return typeof g.text === 'function' ? g.text(d) : g.text;
   }
   // Bezug auf ihr Spiel oder den Geburtstag, höchstens einmal am Tag
@@ -849,16 +930,17 @@
     if ([10, 5, 3].includes(left)) return `Noch ${left} Tage bis zu deinem Geburtstag. Fritzi bestellt schon Erdbeeren.`;
     if (last && d - last > 4 * 864e5) return 'Lange nicht gesehen! Fritzi hat dir den Platz freigehalten.';
     const n = stats.day === new Date(d - 864e5).toISOString().slice(0, 10) ? stats.dayWins : 0;
-    if (n >= 2) return `Gestern ${['zwei', 'drei', 'vier', 'fünf', 'sechs'][n - 2] || n + '-'}mal gewonnen! Die Karten haben Respekt.`;
+    if (n >= 2) return `Gestern ${['zwei', 'drei', 'vier', 'fünf', 'sechs'][n - 2] || n + '-'}mal gewonnen! ${rnd(2) ? 'Die Karten haben Respekt.' : 'Fritzi will seinen Anteil in Erdbeeren.'}`;
     return null;
   }
-  function greetingText() {
+  function greetingText(fact) {
     const d = now(), h = d.getHours(), m = d.getMonth() + 1, day = d.getDate(), wd = d.getDay();
     const own = dailyGreet(d);
     if (m === 3 && day === 18) return ['Alles Gute zum Geburtstag, Connie! 🎂', 'Fritzi hat sich extra schick gemacht.'];
     if (m === 12 && day >= 24 && day <= 26) return ['Frohe Weihnachten, Connie! 🎄', 'Fritzi wünscht dir schöne Feiertage.'];
     if (m === 12 && day === 31) return ['Guten Rutsch, Connie! 🎆', 'Noch eine Runde vor Mitternacht?'];
     if (m === 1 && day === 1) return ['Frohes neues Jahr, Connie! 🍀', 'Auf ein Jahr voller Siege.'];
+    if (fact && !own) return ['Wusstest du? 💡', pickOldest('sp.facts', FACTS), true];
     const text = own || pickGreet({ h, wd, m });
     let title = 'Noch wach, Connie? 🌙';
     if (h >= 5 && h < 10) title = ['Moin, Connie! ☕', 'Guten Morgen, Connie! ☕'][rnd(2)];
@@ -871,28 +953,52 @@
     if (weekend && !text.startsWith('Wochenende')) title = 'Schönes Wochenende, Connie!';
     return [title, text];
   }
-  let greetT;
+  let greetT, greetAt = 0;
   function greet() {
-    const [t, s] = greetingText();
+    const opens = LS.get('sp.opens', 0) + 1; // Öffnungen seit dem letzten Fun Fact
+    const [t, s, isFact] = greetingText(opens >= 4 || greetsUsedUp());
+    LS.set('sp.opens', isFact ? 0 : opens);
     const g = $('#greet');
     const head = Fritzi.svg.replace('<svg viewBox="0 0 110 80"', '<svg viewBox="76 0 40 48"');
     g.innerHTML = `${head}<div><b>${t}</b><small>${s}</small></div>`;
     g.querySelectorAll('[data-acc]').forEach(a => { a.style.display = a.dataset.acc === accessory() ? '' : 'none'; });
     g.querySelectorAll('.eye-closed').forEach(e => { e.style.display = 'none'; });
     g.hidden = false;
+    greetAt = Date.now();
+    placeGreet();
     requestAnimationFrame(() => requestAnimationFrame(() => g.classList.add('show')));
-    clearTimeout(greetT);
-    greetT = setTimeout(hideGreet, Math.max(4500, 2500 + s.length * 60)); // längere Sprüche bleiben länger stehen
     if (seasonNow() === 'birthday') setTimeout(() => FX.confetti(4000), 400);
   }
-  function hideGreet() { const g = $('#greet'); g.classList.remove('show'); setTimeout(() => { g.hidden = true; }, 500); }
-  $('#greet').addEventListener('pointerdown', hideGreet);
+  // Im freien Feld unter den Karten bleibt der Spruch bis zur ersten Berührung stehen.
+  // Ohne Platz (oder am Geburtstag, da kommt Fritzi mit Kuchen) erscheint er oben und geht von selbst wieder.
+  function placeGreet() {
+    const g = $('#greet'), r = board.getBoundingClientRect(), x0 = r.left + M.colX(0), x1 = r.left + M.colX(9) + M.cw;
+    clearTimeout(greetT);
+    g.classList.add('low');
+    g.style.left = (x0 + x1) / 2 + 'px'; g.style.maxWidth = Math.min(560, (x1 - x0) * 0.94) + 'px';
+    const half = g.offsetWidth / 2, mid = (x0 + x1) / 2 - r.left, btn = $('#autoBtn');
+    const cards = M.colBottom.filter((y, c) => M.colX(c) < mid + half + 6 && M.colX(c) + M.cw > mid - half - 6);
+    const top = r.top + Math.max(...cards) + 16, end = btn.hidden ? r.bottom - 8 : btn.getBoundingClientRect().top - 8;
+    if (seasonNow() !== 'birthday' && top + g.offsetHeight <= end) { g.style.top = top + 'px'; return; }
+    g.classList.remove('low');
+    g.style.left = g.style.top = g.style.maxWidth = '';
+    greetT = setTimeout(hideGreet, Math.max(4500, 2500 + g.querySelector('small').textContent.length * 60)); // längere Sprüche bleiben länger stehen
+  }
+  function hideGreet() { greetAt = 0; const g = $('#greet'); g.classList.remove('show'); setTimeout(() => { g.hidden = true; }, 500); }
+  // Berührung auf dem Spruch schließt ihn sofort, jede andere spielt normal weiter und schließt ihn frühestens nach 2,5 Sekunden
+  $('#greet').addEventListener('pointerdown', () => { clearTimeout(greetT); hideGreet(); });
+  document.addEventListener('pointerdown', e => {
+    if (!greetAt || e.target.closest('#greet')) return;
+    clearTimeout(greetT);
+    greetT = setTimeout(hideGreet, Math.max(0, 2500 - (Date.now() - greetAt)));
+    greetAt = 0;
+  }, true);
 
   Fritzi.init({
     enabled: () => !!settings.fritzi,
     isNight: () => { const h = now().getHours(); return h >= 23 || h < 5; },
     enterAfter: () => (settings.fritziDelay || 30) * 1000,
-    canAppear: () => !!S && modal.hidden && !S.won && !busy && !drag,
+    canAppear: () => !!S && modal.hidden && !S.won && !busy && !drag && !greetAt, // wartet, solange der Spruch steht
     bottom: () => Math.max(4, innerHeight - board.getBoundingClientRect().bottom + 4),
     onTap: () => {
       stats.fritziTaps++; saveStats();
@@ -905,7 +1011,7 @@
   const guard = fn => () => { Fritzi.activity(); fn(); };
   $('#btnNew').onclick = guard(() => {
     if (busy) return;
-    if (S.counted && !S.won) confirmBox('Neues Spiel?', 'Das laufende Spiel wird beendet.', 'Neues Spiel', () => newGame());
+    if (S.counted && !S.won) endBox('Neues Spiel?', 'Das laufende Spiel wird beendet.', 'Neues Spiel', rating => newGame({ rating }));
     else newGame();
   });
   $('#btnUndo').onclick = guard(undo);
@@ -930,7 +1036,7 @@
   });
   window.addEventListener('pagehide', save);
   let resizeT;
-  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { layout(true); FX.Season.resize(); }, 80); });
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { layout(true); FX.Season.resize(); if (greetAt) placeGreet(); }, 80); });
   document.addEventListener('touchmove', e => { if (!e.target.closest('.sheet')) e.preventDefault(); }, { passive: false });
   // Zoomen verhindern (Safari ignoriert user-scalable=no)
   ['gesturestart', 'gesturechange', 'dblclick'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
@@ -946,7 +1052,7 @@
   function doReload() {
     if (reloading) return;
     reloading = true; save();
-    try { sessionStorage.setItem('sp.updated', '1'); } catch (e) {}
+    try { sessionStorage.setItem(NS + 'sp.updated', '1'); } catch (e) {}
     location.reload();
   }
   function getVersion() {
@@ -996,7 +1102,7 @@
   startSeason();
   if (seasonNow() === 'birthday') setTimeout(() => Fritzi.visit(Fritzi.pick('bday')), 5200);
   let updated = false;
-  try { updated = !!sessionStorage.getItem('sp.updated'); sessionStorage.removeItem('sp.updated'); } catch (e) {}
+  try { updated = !!sessionStorage.getItem(NS + 'sp.updated'); sessionStorage.removeItem(NS + 'sp.updated'); } catch (e) {}
   if (updated) getVersion().then(v => toast('App aktualisiert' + (v ? ' auf Version ' + v : '')));
   else setTimeout(greet, 700);
 

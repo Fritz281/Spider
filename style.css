@@ -115,6 +115,8 @@ body.land #autoBtn { bottom: calc(16px + var(--sab)); left: calc(50% - 39px); }
   transition: transform .5s cubic-bezier(.2,1.2,.4,1);
 }
 #greet.show { transform: translate(-50%, 0); }
+#greet.low { width: max-content; opacity: 0; transform: translate(-50%, 12px); transition: transform .4s, opacity .4s; }
+#greet.low.show { opacity: 1; transform: translate(-50%, 0); }
 #greet[hidden] { display: none; }
 #greet svg { width: 46px; height: 34px; flex: none; }
 #greet b { display: block; font-size: 18px; }
@@ -220,3 +222,7 @@ body.land .sheet h2 { margin-bottom: 8px; }
 #install button { margin-top: 8px; border: 0; background: #157a4b; color: #fff; font: inherit; font-weight: 600; border-radius: 10px; padding: 8px 14px; }
 body.land #install { bottom: calc(14px + var(--sab)); left: calc(50% - 38px); }
 #probe { position: fixed; left: 0; top: 0; width: 1px; height: var(--sab); visibility: hidden; pointer-events: none; }
+
+.rate { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 8px 0 4px; }
+.rate button { border: 2px solid transparent; background: #e3e3df; color: #1c1c1c; font: inherit; font-size: 15px; padding: 9px 13px; border-radius: 12px; }
+.rate button.on { background: #fff; border-color: #157a4b; font-weight: 600; }

@@ -124,8 +124,9 @@
   };
 
   // Ziehbeutel: jeder Text einmal, bevor sich einer wiederholt; nie zweimal hintereinander derselbe
+  const BAGS = (/\/test\//.test(location.pathname) ? 'test.' : '') + 'sp.bags'; // Testversion getrennt
   let bags = {};
-  try { bags = JSON.parse(localStorage.getItem('sp.bags') || '{}'); } catch (e) { bags = {}; }
+  try { bags = JSON.parse(localStorage.getItem(BAGS) || '{}'); } catch (e) { bags = {}; }
   function pick(cat) {
     const list = TEXT[cat] || TEXT.hint;
     let bag = bags[cat];
@@ -138,7 +139,7 @@
     }
     const i = bag.items.pop();
     bag.last = i;
-    try { localStorage.setItem('sp.bags', JSON.stringify(bags)); } catch (e) {}
+    try { localStorage.setItem(BAGS, JSON.stringify(bags)); } catch (e) {}
     return list[i];
   }
   const val = v => (typeof v === 'function' ? v() : v);
