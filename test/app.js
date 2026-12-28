@@ -887,7 +887,6 @@
   // Fun Facts, geprüft im Dezember 2026. Kommen bei jedem vierten Öffnen statt einer Begrüßung.
   const FACTS = [
     { id: 'bertie', text: 'Eine Schildkröte namens Bertie hält den Tempo-Rekord: 5,48 Meter in 19,59 Sekunden.' },
-    { id: 'umweg', text: 'Schildkröten gucken sich Umwege bei anderen ab. Zwei von vier reichte einmal Zusehen.' },
     { id: 'gaehnen', text: 'Gähnen steckt Schildkröten nicht an. Für diese Erkenntnis gab es einen Spaß-Nobelpreis.' },
     { id: 'panzer', text: 'Krault man den Panzer, merkt die Schildkröte das.' },
     { id: 'wattwurm', text: 'Rund 25 Kilo Sand verputzt ein einziger Wattwurm im Jahr.' },
@@ -941,7 +940,7 @@
     if (m === 12 && day >= 24 && day <= 26) return ['Frohe Weihnachten, Connie! 🎄', 'Fritzi wünscht dir schöne Feiertage.'];
     if (m === 12 && day === 31) return ['Guten Rutsch, Connie! 🎆', 'Noch eine Runde vor Mitternacht?'];
     if (m === 1 && day === 1) return ['Frohes neues Jahr, Connie! 🍀', 'Auf ein Jahr voller Siege.'];
-    if (fact && !own) return ['Fun Fact 💡', pickOldest('sp.facts', FACTS), true];
+    if (fact && !own) return ['Wusstest du? 💡', pickOldest('sp.facts', FACTS), true];
     const text = own || pickGreet({ h, wd, m });
     let title = 'Noch wach, Connie? 🌙';
     if (h >= 5 && h < 10) title = ['Moin, Connie! ☕', 'Guten Morgen, Connie! ☕'][rnd(2)];
