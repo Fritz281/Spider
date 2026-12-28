@@ -903,11 +903,20 @@
     { id: 'cheftaste', text: 'Das erste Windows-Solitär hatte eine Chef-Taste: Ein Druck, und eine falsche Tabelle verdeckte das Spiel.' },
   ];
   const pickGreet = d => pickOldest('sp.greets', GREET.filter(g => g.when(d)), d);
+  const shownToday = () => { const t = LS.get('sp.today', {}); return t.day === now().toDateString() ? t.ids : []; };
+  // Heute schon alle passenden Sprüche gezeigt? Dann lieber ein neuer Fun Fact als eine Wiederholung.
+  function greetsUsedUp() {
+    const d = now(), ids = shownToday(), left = list => list.some(g => !ids.includes(g.id));
+    return !left(GREET.filter(g => g.when({ h: d.getHours(), wd: d.getDay(), m: d.getMonth() + 1 }))) && left(FACTS);
+  }
   function pickOldest(key, c, d) {
     const seen = LS.get(key, {}), at = g => seen[g.id] || 0;
-    const oldest = Math.min(...c.map(at)), pool = c.filter(g => at(g) === oldest), g = pool[rnd(pool.length)];
+    // erst alle noch nie gezeigten, danach zufällig aus der länger nicht gezeigten Hälfte, damit keine feste Reihenfolge entsteht
+    const fresh = c.filter(g => !at(g)), old = [...c].sort((a, b) => at(a) - at(b)).slice(0, Math.min(5, Math.ceil(c.length / 2)));
+    const pool = fresh.length ? fresh : old, g = pool[rnd(pool.length)];
     seen[g.id] = Math.max(0, ...Object.values(seen)) + 1;
     LS.set(key, seen);
+    LS.set('sp.today', { day: now().toDateString(), ids: [...shownToday(), g.id] });
     return typeof g.text === 'function' ? g.text(d) : g.text;
   }
   // Bezug auf ihr Spiel oder den Geburtstag, höchstens einmal am Tag
@@ -948,7 +957,7 @@
   let greetT, greetAt = 0;
   function greet() {
     const opens = LS.get('sp.opens', 0) + 1; // Öffnungen seit dem letzten Fun Fact
-    const [t, s, isFact] = greetingText(opens >= 4);
+    const [t, s, isFact] = greetingText(opens >= 4 || greetsUsedUp());
     LS.set('sp.opens', isFact ? 0 : opens);
     const g = $('#greet');
     const head = Fritzi.svg.replace('<svg viewBox="0 0 110 80"', '<svg viewBox="76 0 40 48"');
